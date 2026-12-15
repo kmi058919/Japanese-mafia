@@ -246,7 +246,22 @@ local CFrame = {}
 local CF = { __type = "CFrame" }
 local __nanReported = false
 local function cf(p, m)
-	if not __nanReported and (p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z or (function() for i=1,9 do if m[i] ~= m[i] or math.abs(m[i]) > 1.01 then return true end end return false end)()) then
+	if
+		not __nanReported
+		and (
+			p.X ~= p.X
+			or p.Y ~= p.Y
+			or p.Z ~= p.Z
+			or (function()
+				for i = 1, 9 do
+					if m[i] ~= m[i] or math.abs(m[i]) > 1.01 then
+						return true
+					end
+				end
+				return false
+			end)()
+		)
+	then
 		__nanReported = true
 		print("[MOCK] NaN CFrame created\n" .. debug.traceback())
 	end
@@ -349,6 +364,17 @@ CF.__sub = function(a, b)
 		error("CFrame - " .. typeof(b) .. " is invalid", 2)
 	end
 	return cf(a.p - b, a.m)
+end
+CF.__eq = function(a, b)
+	if a.p ~= b.p then
+		return false
+	end
+	for i = 1, 9 do
+		if a.m[i] ~= b.m[i] then
+			return false
+		end
+	end
+	return true
 end
 CF.__tostring = function(a)
 	return tostring(a.p) .. ", " .. table.concat(a.m, ", ")
@@ -741,7 +767,13 @@ end
 local function setParent(inst, newParent)
 	local d = D[inst]
 	if d.destroyed then
-		error("The Parent property of " .. tostring(d.props.Name) .. " is locked, current parent: NULL, new parent " .. (newParent and D[newParent].props.Name or "nil"), 3)
+		error(
+			"The Parent property of "
+				.. tostring(d.props.Name)
+				.. " is locked, current parent: NULL, new parent "
+				.. (newParent and D[newParent].props.Name or "nil"),
+			3
+		)
 	end
 	if newParent ~= nil and typeof(newParent) ~= "Instance" then
 		error("Parent must be an Instance", 3)
@@ -846,14 +878,30 @@ local function checkValue(cls, k, vt, v)
 	if cat == "Enum" then
 		if typeof(v) == "EnumItem" then
 			if v.EnumType.Name ~= name then
-				error(string.format("Unable to assign property %s. EnumItem of type %s expected, got %s", k, name, v.EnumType.Name), 3)
+				error(
+					string.format(
+						"Unable to assign property %s. EnumItem of type %s expected, got %s",
+						k,
+						name,
+						v.EnumType.Name
+					),
+					3
+				)
 			end
 		elseif type(v) ~= "number" and type(v) ~= "string" then
 			error(string.format("Unable to assign property %s. EnumItem expected, got %s", k, typeof(v)), 3)
 		end
 	elseif cat == "Class" then
 		if v ~= nil and (typeof(v) ~= "Instance" or not classIsA(D[v].cls, name)) then
-			error(string.format("Unable to assign property %s. %s expected, got %s", k, name, typeof(v) == "Instance" and D[v].cls or typeof(v)), 3)
+			error(
+				string.format(
+					"Unable to assign property %s. %s expected, got %s",
+					k,
+					name,
+					typeof(v) == "Instance" and D[v].cls or typeof(v)
+				),
+				3
+			)
 		end
 	end
 end
@@ -1526,6 +1574,8 @@ D[camera].props.Name = "Camera"
 D[camera].props.CFrame = CFrame.new(v3(0, 20, 20), v3(0, 0, 0))
 D[camera].props.ViewportSize = v2(1280, 720)
 setParent(camera, workspace)
+D[camera].props.Focus = CFrame.new(0, 5, 0)
+D[camera].props.FieldOfView = 70
 D[workspace].props.CurrentCamera = camera
 D[workspace].props.Gravity = 196.2
 
@@ -1729,6 +1779,30 @@ local function makeRig(name)
 	setParent(hum, m)
 	local animator = makeInstance("Animator", nil, true)
 	setParent(animator, hum)
+	-- R15 の関節（部位は一部しか作らないので、関節は今ある部位の下に置く）
+	local function joint(n, parentName)
+		local j = makeInstance("Motor6D", nil, true)
+		D[j].props.Name = n
+		D[j].props.Transform = CFrame.new()
+		D[j].props.C0 = CFrame.new()
+		D[j].props.C1 = CFrame.new()
+		for _, c in ipairs(D[m].children) do
+			if D[c].props.Name == parentName then
+				setParent(j, c)
+			end
+		end
+	end
+	for _, jn in ipairs({ "Root" }) do
+		joint(jn, "LowerTorso")
+	end
+	for _, jn in ipairs({ "Waist", "RightShoulder", "LeftShoulder", "RightElbow", "LeftElbow" }) do
+		joint(jn, "UpperTorso")
+	end
+	for _, jn in ipairs({ "RightHip", "LeftHip", "RightKnee", "LeftKnee" }) do
+		joint(jn, "LowerTorso")
+	end
+	joint("Neck", "Head")
+	joint("RightWrist", "RightHand")
 	D[m].props.PrimaryPart = hrp
 	return m
 end
@@ -1802,7 +1876,11 @@ Methods.Player = {
 			local ff = makeInstance("ForceField", nil, true)
 			D[ff].props.Name = "ForceField"
 			setParent(ff, ch)
-			task.delay(dur, function() if D[ff] and not D[ff].destroyed then M.Destroy(ff) end end)
+			task.delay(dur, function()
+				if D[ff] and not D[ff].destroyed then
+					M.Destroy(ff)
+				end
+			end)
 		end
 		-- default Health script
 		task.spawn(function()
@@ -1907,21 +1985,30 @@ Methods.DataStoreService = {
 		local ds = {}
 		function ds:GetAsync(key)
 			assert(type(key) == "string", "key must be string")
-			if __dsFail then error("502: API Services rejected request (mock)") end
+			if __dsFail then
+				error("502: API Services rejected request (mock)")
+			end
 			task.wait(0.05)
 			return data[key] and table.clone(data[key]) or nil
 		end
 		function ds:SetAsync(key, value)
 			assert(type(key) == "string", "key must be string")
-			if __dsFail then error("502: API Services rejected request (mock)") end
+			if __dsFail then
+				error("502: API Services rejected request (mock)")
+			end
 			for k, v in pairs(value) do
 				local t = type(v)
-				assert(t == "number" or t == "string" or t == "boolean", "DataStore can't store " .. t .. " (" .. k .. ")")
+				assert(
+					t == "number" or t == "string" or t == "boolean",
+					"DataStore can't store " .. t .. " (" .. k .. ")"
+				)
 			end
 			data[key] = table.clone(value)
 		end
 		function ds:UpdateAsync(key, fn)
-			if __dsFail then error("502: API Services rejected request (mock)") end
+			if __dsFail then
+				error("502: API Services rejected request (mock)")
+			end
 			local nv = fn(data[key] and table.clone(data[key]) or nil)
 			if nv ~= nil then
 				ds:SetAsync(key, nv)
@@ -2005,6 +2092,7 @@ Methods.Tween = {
 }
 
 local RunService = getService("RunService")
+local __bound = {} -- BindToRenderStep で登録された関数
 Methods.RunService = {
 	IsServer = function()
 		return not __isClient
@@ -2018,8 +2106,16 @@ Methods.RunService = {
 	IsRunning = function()
 		return true
 	end,
-	BindToRenderStep = function() end,
-	UnbindFromRenderStep = function() end,
+	BindToRenderStep = function(_, name, priority, fn)
+		assert(
+			type(name) == "string" and type(priority) == "number" and type(fn) == "function",
+			"BindToRenderStep args"
+		)
+		__bound[name] = fn
+	end,
+	UnbindFromRenderStep = function(_, name)
+		__bound[name] = nil
+	end,
 }
 
 local UserInputService = getService("UserInputService")
@@ -2129,6 +2225,9 @@ local function __step(dt)
 	sig(RunService, "Heartbeat"):Fire(dt)
 	if __isClient or __localPlayer then
 		sig(RunService, "RenderStepped"):Fire(dt)
+		for _, fn in pairs(__bound) do
+			fn(dt)
+		end
 	end
 	local guard = 0
 	while true do

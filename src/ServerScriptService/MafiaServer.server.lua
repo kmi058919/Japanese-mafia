@@ -44,6 +44,7 @@ local R = {
 	Promoted = newRemote("RemoteEvent", "Promoted"),
 	OpenShop = newRemote("RemoteEvent", "OpenShop"),
 	Parry = newRemote("RemoteEvent", "Parry"),
+	Sprint = newRemote("RemoteEvent", "Sprint"), -- Shift で走る
 	Sakazuki = newRemote("RemoteEvent", "Sakazuki"), -- 盃（同盟）
 	Event = newRemote("RemoteEvent", "Event"), -- 街のイベント
 	Promote = newRemote("RemoteFunction", "Promote"),
@@ -190,11 +191,10 @@ end
 --------------------------------------------------------------------------------
 -- NPC
 --------------------------------------------------------------------------------
--- Roblox標準の R15 アニメーション（待機 / 歩き / 振り）
+-- Roblox標準の R15 アニメーション（待機 / 歩き）。殴る動きは各画面がコードで付ける（MafiaClient の「モーション」）
 local ANIMS = {
 	idle = "rbxassetid://507766666",
 	walk = "rbxassetid://507777826",
-	slash = "rbxassetid://522635514",
 }
 local SKINS = {
 	Color3.fromRGB(234, 190, 155),
@@ -547,6 +547,10 @@ local function dealDamage(attackerPlayer, attackerModel, target, damage, knockba
 		dir = flat(root.Position - aroot.Position)
 		dir = dir.Magnitude > 0.05 and dir.Unit or -root.CFrame.LookVector
 	end
+	-- 殴られた向き・強さ（各画面がのけぞり / ダウンの動きを付ける。HitAt は最後に入れる）
+	target:SetAttribute("HitDir", dir)
+	target:SetAttribute("HitHeavy", kind == "heavy" or (kind == "bullet" and knockback >= 4))
+	target:SetAttribute("HitAt", serverNow())
 	local vel = dir * knockback * 9 + Vector3.new(0, knockback * 2.5, 0)
 	if victim then
 		R.Knockback:FireClient(victim, vel, stagger)
@@ -637,10 +641,9 @@ local function npcAttack(npc, target, targetRoot)
 	if look.Magnitude > 0.1 then
 		npc.root.CFrame = CFrame.lookAt(npc.root.Position, npc.root.Position + look)
 	end
-	if npc.tracks.slash then
-		npc.tracks.slash:Play(0.05)
-	end
-	-- 攻撃の予兆（クライアントが頭の上を赤く光らせる → 受け流しのタイミングがわかる）
+	-- 攻撃の予兆（クライアントが頭の上を赤く光らせて、溜めの構えを見せる → 受け流しのタイミングがわかる）
+	-- 振りの形（1〜3）は毎回変える。動きは各画面が AttackAt を見て付ける
+	npc.model:SetAttribute("SwingN", math.random(1, 3))
 	npc.model:SetAttribute("AttackAt", serverNow() + 0.3)
 	-- 少し溜めてから当たる（この間に殴られてよろけると不発）
 	task.delay(0.3, function()
@@ -875,7 +878,7 @@ local function makeTool(weaponId)
 	tool.CanBeDropped = false
 	tool:SetAttribute("WeaponId", weaponId)
 	if weaponId == "Fists" then
-		-- 見えない持ち手（標準の Animate は Handle がある道具でないと振りのアニメを出さないため）
+		-- 見えない持ち手（道具を手に持たせるため。殴る動きは MafiaClient の「モーション」が付ける）
 		local h = Instance.new("Part")
 		h.Name = "Handle"
 		h.Size = Vector3.new(0.2, 0.2, 0.2)
@@ -1023,14 +1026,28 @@ local function grantWeapon(player, weaponId)
 	end
 end
 
+-- 歩く速さ：金を担いでいると遅い / Shift で走っていると速い
+local function refreshWalkSpeed(player)
+	local ch = player.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return
+	end
+	if (player:GetAttribute("CarryLoot") or 0) > 0 then
+		hum.WalkSpeed = Config.CARRY_WALKSPEED
+		ch:SetAttribute("Sprinting", false)
+	elseif ch:GetAttribute("Sprinting") then
+		hum.WalkSpeed = Config.SPRINT_WALKSPEED
+	else
+		hum.WalkSpeed = Config.WALKSPEED
+	end
+end
+
 -- 金を担ぐ（遅くなる・背中に袋）
 local function setCarry(player, amount)
 	player:SetAttribute("CarryLoot", amount)
 	local ch = player.Character
-	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum.WalkSpeed = amount > 0 and Config.CARRY_WALKSPEED or 16
-	end
+	refreshWalkSpeed(player)
 	local old = ch and ch:FindFirstChild("LootBag")
 	if old then
 		old:Destroy()
@@ -1889,6 +1906,9 @@ R.Attack.OnServerEvent:Connect(function(player, weaponId, targetModel)
 		st.combo = st.combo % #w.damage + 1
 	end
 	st.lastAttack = t
+	-- 振りの動き（他のプレイヤーの画面用。自分の画面はクリックした瞬間に動かす）
+	ch:SetAttribute("SwingN", st.combo)
+	ch:SetAttribute("SwingAt", serverNow())
 
 	local target = nil
 	if isHostile(player, targetModel) then
@@ -1943,6 +1963,9 @@ local function startReload(player, weaponId)
 	end
 	st.reloadUntil = os.clock() + w.reloadTime
 	R.FX:FireClient(player, "reload", { time = w.reloadTime })
+	if player.Character then
+		player.Character:SetAttribute("ReloadUntil", serverNow() + w.reloadTime)
+	end
 	task.delay(w.reloadTime, function()
 		if not player.Parent then
 			return
@@ -2034,6 +2057,7 @@ local function fireGun(player, weaponId, targetModel, aimPos)
 		dealDamage(player, ch, hitModel, damage, w.knockback, w.stagger, "bullet")
 		henchAssist(player, hitModel)
 	end
+	ch:SetAttribute("ShotAt", serverNow())
 	R.FX:FireAllClients("shot", {
 		from = from,
 		to = endPos,
@@ -2093,6 +2117,7 @@ R.Shoot.OnServerEvent:Connect(function(player, weaponId, targetModel, aimPos)
 	st.busy = true
 	if draw > 0 then
 		R.FX:FireAllClients("draw", { userId = player.UserId })
+		ch:SetAttribute("DrawAt", serverNow())
 	end
 	task.delay(draw, function()
 		st.busy = false
@@ -2115,6 +2140,16 @@ R.Parry.OnServerEvent:Connect(function(player)
 	st.lastParry = t
 	ch:SetAttribute("ParryUntil", serverNow() + Config.PARRY_WINDOW)
 	R.FX:FireAllClients("guard", { userId = player.UserId })
+end)
+
+-- Shift で走る（速さはサーバーが決める。体の傾きは各画面が "Sprinting" を見て付ける）
+R.Sprint.OnServerEvent:Connect(function(player, on)
+	local ch = player.Character
+	if type(on) ~= "boolean" or not ch then
+		return
+	end
+	ch:SetAttribute("Sprinting", on)
+	refreshWalkSpeed(player)
 end)
 
 R.Reload.OnServerEvent:Connect(function(player)
@@ -2405,7 +2440,7 @@ local function onCharacterAdded(player, ch)
 		return
 	end
 	player:SetAttribute("CarryLoot", 0)
-	hum.WalkSpeed = 16
+	hum.WalkSpeed = Config.WALKSPEED
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	ch:WaitForChild("Head", 5)
 	refreshNameTag(player)

@@ -22,7 +22,11 @@ __equip(a, "Fists")
 local seen = {}
 local idx = 1
 local defendedOne = false
-for step = 1, 400 do
+-- イベントは乱数で起きるので、確かめたいものが全部出るまで回す（最大でおよそ1時間分）
+for step = 1, 800 do
+	if seen["Festival:start:nil"] and seen["ShopRaid:end:defended"] and (seen["ShopRaid:end:lost"] or seen["ShopRaid:end:left"]) then
+		break
+	end
 	__run(5)
 	a.Character.Humanoid.Health = 100
 	while idx <= #__netlog do

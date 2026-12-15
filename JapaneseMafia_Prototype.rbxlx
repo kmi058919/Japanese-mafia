@@ -282,6 +282,8 @@ Config.RIVAL_VAULT_LOOT = 4000 -- 奪える金額（階級の倍率がかかる�
 Config.RIVAL_VAULT_COOLDOWN = 180 -- 金庫がまた満タンになるまで（秒）
 Config.CRACK_TIME = 3 -- 金庫をこじ開けるのにかかる時間
 Config.CARRY_WALKSPEED = 12 -- 金を担いでいる間の速さ
+Config.WALKSPEED = 16 -- 普通に歩く速さ
+Config.SPRINT_WALKSPEED = 25 -- Shift で走る速さ（金を担いでいる間は走れない）
 
 Config.RAID_FIRST_DELAY = { 150, 210 } -- 最初の突撃が来るまで（秒、この間のランダム）
 Config.RAID_INTERVAL = { 240, 360 } -- 2回目以降
@@ -6060,6 +6062,7 @@ local R = {
 	Promoted = newRemote("RemoteEvent", "Promoted"),
 	OpenShop = newRemote("RemoteEvent", "OpenShop"),
 	Parry = newRemote("RemoteEvent", "Parry"),
+	Sprint = newRemote("RemoteEvent", "Sprint"), -- Shift で走る
 	Sakazuki = newRemote("RemoteEvent", "Sakazuki"), -- 盃（同盟）
 	Event = newRemote("RemoteEvent", "Event"), -- 街のイベント
 	Promote = newRemote("RemoteFunction", "Promote"),
@@ -6206,11 +6209,10 @@ end
 --------------------------------------------------------------------------------
 -- NPC
 --------------------------------------------------------------------------------
--- Roblox標準の R15 アニメーション（待機 / 歩き / 振り）
+-- Roblox標準の R15 アニメーション（待機 / 歩き）。殴る動きは各画面がコードで付ける（MafiaClient の「モーション」）
 local ANIMS = {
 	idle = "rbxassetid://507766666",
 	walk = "rbxassetid://507777826",
-	slash = "rbxassetid://522635514",
 }
 local SKINS = {
 	Color3.fromRGB(234, 190, 155),
@@ -6563,6 +6565,10 @@ local function dealDamage(attackerPlayer, attackerModel, target, damage, knockba
 		dir = flat(root.Position - aroot.Position)
 		dir = dir.Magnitude > 0.05 and dir.Unit or -root.CFrame.LookVector
 	end
+	-- 殴られた向き・強さ（各画面がのけぞり / ダウンの動きを付ける。HitAt は最後に入れる）
+	target:SetAttribute("HitDir", dir)
+	target:SetAttribute("HitHeavy", kind == "heavy" or (kind == "bullet" and knockback >= 4))
+	target:SetAttribute("HitAt", serverNow())
 	local vel = dir * knockback * 9 + Vector3.new(0, knockback * 2.5, 0)
 	if victim then
 		R.Knockback:FireClient(victim, vel, stagger)
@@ -6653,10 +6659,9 @@ local function npcAttack(npc, target, targetRoot)
 	if look.Magnitude > 0.1 then
 		npc.root.CFrame = CFrame.lookAt(npc.root.Position, npc.root.Position + look)
 	end
-	if npc.tracks.slash then
-		npc.tracks.slash:Play(0.05)
-	end
-	-- 攻撃の予兆（クライアントが頭の上を赤く光らせる → 受け流しのタイミングがわかる）
+	-- 攻撃の予兆（クライアントが頭の上を赤く光らせて、溜めの構えを見せる → 受け流しのタイミングがわかる）
+	-- 振りの形（1〜3）は毎回変える。動きは各画面が AttackAt を見て付ける
+	npc.model:SetAttribute("SwingN", math.random(1, 3))
 	npc.model:SetAttribute("AttackAt", serverNow() + 0.3)
 	-- 少し溜めてから当たる（この間に殴られてよろけると不発）
 	task.delay(0.3, function()
@@ -6891,7 +6896,7 @@ local function makeTool(weaponId)
 	tool.CanBeDropped = false
 	tool:SetAttribute("WeaponId", weaponId)
 	if weaponId == "Fists" then
-		-- 見えない持ち手（標準の Animate は Handle がある道具でないと振りのアニメを出さないため）
+		-- 見えない持ち手（道具を手に持たせるため。殴る動きは MafiaClient の「モーション」が付ける）
 		local h = Instance.new("Part")
 		h.Name = "Handle"
 		h.Size = Vector3.new(0.2, 0.2, 0.2)
@@ -7039,14 +7044,28 @@ local function grantWeapon(player, weaponId)
 	end
 end
 
+-- 歩く速さ：金を担いでいると遅い / Shift で走っていると速い
+local function refreshWalkSpeed(player)
+	local ch = player.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		return
+	end
+	if (player:GetAttribute("CarryLoot") or 0) > 0 then
+		hum.WalkSpeed = Config.CARRY_WALKSPEED
+		ch:SetAttribute("Sprinting", false)
+	elseif ch:GetAttribute("Sprinting") then
+		hum.WalkSpeed = Config.SPRINT_WALKSPEED
+	else
+		hum.WalkSpeed = Config.WALKSPEED
+	end
+end
+
 -- 金を担ぐ（遅くなる・背中に袋）
 local function setCarry(player, amount)
 	player:SetAttribute("CarryLoot", amount)
 	local ch = player.Character
-	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum.WalkSpeed = amount > 0 and Config.CARRY_WALKSPEED or 16
-	end
+	refreshWalkSpeed(player)
 	local old = ch and ch:FindFirstChild("LootBag")
 	if old then
 		old:Destroy()
@@ -7905,6 +7924,9 @@ R.Attack.OnServerEvent:Connect(function(player, weaponId, targetModel)
 		st.combo = st.combo % #w.damage + 1
 	end
 	st.lastAttack = t
+	-- 振りの動き（他のプレイヤーの画面用。自分の画面はクリックした瞬間に動かす）
+	ch:SetAttribute("SwingN", st.combo)
+	ch:SetAttribute("SwingAt", serverNow())
 
 	local target = nil
 	if isHostile(player, targetModel) then
@@ -7959,6 +7981,9 @@ local function startReload(player, weaponId)
 	end
 	st.reloadUntil = os.clock() + w.reloadTime
 	R.FX:FireClient(player, "reload", { time = w.reloadTime })
+	if player.Character then
+		player.Character:SetAttribute("ReloadUntil", serverNow() + w.reloadTime)
+	end
 	task.delay(w.reloadTime, function()
 		if not player.Parent then
 			return
@@ -8050,6 +8075,7 @@ local function fireGun(player, weaponId, targetModel, aimPos)
 		dealDamage(player, ch, hitModel, damage, w.knockback, w.stagger, "bullet")
 		henchAssist(player, hitModel)
 	end
+	ch:SetAttribute("ShotAt", serverNow())
 	R.FX:FireAllClients("shot", {
 		from = from,
 		to = endPos,
@@ -8109,6 +8135,7 @@ R.Shoot.OnServerEvent:Connect(function(player, weaponId, targetModel, aimPos)
 	st.busy = true
 	if draw > 0 then
 		R.FX:FireAllClients("draw", { userId = player.UserId })
+		ch:SetAttribute("DrawAt", serverNow())
 	end
 	task.delay(draw, function()
 		st.busy = false
@@ -8131,6 +8158,16 @@ R.Parry.OnServerEvent:Connect(function(player)
 	st.lastParry = t
 	ch:SetAttribute("ParryUntil", serverNow() + Config.PARRY_WINDOW)
 	R.FX:FireAllClients("guard", { userId = player.UserId })
+end)
+
+-- Shift で走る（速さはサーバーが決める。体の傾きは各画面が "Sprinting" を見て付ける）
+R.Sprint.OnServerEvent:Connect(function(player, on)
+	local ch = player.Character
+	if type(on) ~= "boolean" or not ch then
+		return
+	end
+	ch:SetAttribute("Sprinting", on)
+	refreshWalkSpeed(player)
 end)
 
 R.Reload.OnServerEvent:Connect(function(player)
@@ -8421,7 +8458,7 @@ local function onCharacterAdded(player, ch)
 		return
 	end
 	player:SetAttribute("CarryLoot", 0)
-	hum.WalkSpeed = 16
+	hum.WalkSpeed = Config.WALKSPEED
 	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	ch:WaitForChild("Head", 5)
 	refreshNameTag(player)
@@ -8845,6 +8882,7 @@ local TweenService = game:GetService("TweenService")
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local SoundService = game:GetService("SoundService")
+local Lighting = game:GetService("Lighting")
 
 local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
 local Text = Config.Text
@@ -8864,6 +8902,7 @@ for _, name in ipairs({
 	"Promoted",
 	"OpenShop",
 	"Parry",
+	"Sprint",
 	"Sakazuki",
 	"Event",
 	"Promote",
@@ -8928,11 +8967,49 @@ local COLORS = {
 	bad = Color3.fromRGB(255, 110, 110),
 }
 
--- 画面の揺れ（RenderStepped で減衰させる）
-local shakeAmp = 0
-local function shake(amount)
-	shakeAmp = math.max(shakeAmp, amount)
+--------------------------------------------------------------------------------
+-- 視点の動き（カメラ）の状態
+-- 標準のカメラはそのまま使い、その上に「揺れ・傾き・視野・反動」を毎フレーム重ねる（下の「視点の動き」）
+--------------------------------------------------------------------------------
+local camFx = {
+	shakeScale = 1, -- 「揺れ弱め」で小さくなる
+	shake = 0, -- 細かい揺れの強さ
+	fov = 0, -- 一瞬の視野の変化（＋で広がる / −で寄る）
+	recoil = 0, -- 撃った反動（上に跳ねる角度）
+	push = Vector3.zero, -- 殴られた方向からの揺れ（カメラから見た向き）
+	pushVel = Vector3.zero,
+	hurt = 0, -- 画面のふちの赤み
+	lines = 0, -- 踏み込みのスピード線
+	hitstopUntil = 0, -- ヒットストップ（当たった瞬間に一瞬止まる）
+	slowUntil = 0, -- 受け流しのスロー
+	slow = 0,
+	focus = nil :: Model?, -- 戦っている相手（ゆるく画面に入れる）
+	focusUntil = 0,
+}
+local function shake(amount: number)
+	camFx.shake = math.max(camFx.shake, amount * camFx.shakeScale)
 end
+local function fovPunch(amount: number)
+	amount *= 0.5 + camFx.shakeScale * 0.5
+	if math.abs(amount) > math.abs(camFx.fov) then
+		camFx.fov = amount
+	end
+end
+local function recoilKick(angle: number)
+	camFx.recoil = math.min(camFx.recoil + angle * camFx.shakeScale, 0.2)
+end
+local function hitStop(duration: number)
+	camFx.hitstopUntil = math.max(camFx.hitstopUntil, os.clock() + duration)
+end
+local function setFocus(m: Model?)
+	if m then
+		camFx.focus = m
+		camFx.focusUntil = os.clock() + 4
+	end
+end
+-- モーション（体の動き）の入り口。中身は下の「モーション」で入れる
+local motionOwnSwing: ((n: number, finisher: boolean) -> ())? = nil
+local motionFreeze: ((pos: Vector3?, duration: number) -> ())? = nil
 
 local function new(class, props, parent)
 	local o = Instance.new(class)
@@ -10037,20 +10114,58 @@ player.AttributeChanged:Connect(function(name)
 end)
 
 --------------------------------------------------------------------------------
--- 画面の揺れ
+-- 画面のふちの赤み（殴られたとき）・スピード線（踏み込み）・色が抜ける演出（受け流し）
+--------------------------------------------------------------------------------
+local hurtEdges = {}
+for _, spec in ipairs({
+	{ UDim2.new(1, 0, 0.22, 0), UDim2.new(0, 0, 0, 0), 90 },
+	{ UDim2.new(1, 0, 0.22, 0), UDim2.new(0, 0, 0.78, 0), 270 },
+	{ UDim2.new(0.18, 0, 1, 0), UDim2.new(0, 0, 0, 0), 0 },
+	{ UDim2.new(0.18, 0, 1, 0), UDim2.new(0.82, 0, 0, 0), 180 },
+}) do
+	local f = new("Frame", {
+		Name = "HurtEdge",
+		Size = spec[1],
+		Position = spec[2],
+		BackgroundColor3 = Color3.fromRGB(150, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 0,
+	}, gui)
+	new("UIGradient", {
+		Rotation = spec[3],
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+	}, f)
+	table.insert(hurtEdges, f)
+end
+local speedLines = {}
+for i = 1, 16 do
+	local a = (i - 1) / 16 * math.pi * 2 + (i % 2) * 0.12
+	local r = 0.36 + (i % 3) * 0.05
+	table.insert(
+		speedLines,
+		new("Frame", {
+			Name = "SpeedLine",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5 + math.cos(a) * r, 0.5 + math.sin(a) * r * 1.1),
+			Size = UDim2.fromOffset(150 + (i % 4) * 40, 2 + i % 2),
+			Rotation = math.deg(a),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ZIndex = 0,
+		}, gui)
+	)
+end
+local grade = Instance.new("ColorCorrectionEffect")
+grade.Name = "MafiaCombatGrade"
+grade.Parent = Lighting
+
+--------------------------------------------------------------------------------
+-- 安全地帯の表示・リロード表示の戻し
 --------------------------------------------------------------------------------
 local safeCheck = 0
 RunService.RenderStepped:Connect(function(dt)
-	local hum = getHum()
-	if hum then
-		if shakeAmp > 0.01 then
-			hum.CameraOffset = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shakeAmp
-			shakeAmp *= math.exp(-dt * 14)
-		elseif hum.CameraOffset ~= Vector3.zero then
-			hum.CameraOffset = Vector3.zero
-			shakeAmp = 0
-		end
-	end
 	safeCheck += dt
 	if safeCheck > 0.4 then
 		safeCheck = 0
@@ -10231,10 +10346,20 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 			heavy and 34 or 26
 		)
 		playAt(SFX.hit, d.pos, heavy and 0.8 or 0.55, heavy and 0.8 or 1.1)
-		if mine then
-			shake(heavy and 0.9 or 0.4)
+		if mine and d.kind ~= "bullet" then
+			-- 当たった瞬間に一瞬止まる（ヒットストップ）。3発目のしめは止まる時間も揺れも大きく、ぐっと寄る
+			local stop = heavy and 0.09 or 0.045
+			hitStop(stop)
+			if motionFreeze then
+				motionFreeze(d.pos, stop)
+			end
+			shake(heavy and 1.0 or 0.35)
+			fovPunch(heavy and -8 or -1.5)
+		elseif mine then
+			shake(0.2)
 		elseif hurtMe then
-			shake(0.7)
+			shake(heavy and 0.9 or 0.55)
+			camFx.hurt = math.min(1, camFx.hurt + 0.45 + (tonumber(d.dmg) or 0) / 40)
 		end
 	elseif kind == "shot" then
 		tracer(d.from, d.to)
@@ -10243,7 +10368,10 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 			spark(d.to, false, Color3.fromRGB(255, 200, 120))
 		end
 		if d.userId == player.UserId then
-			shake(0.35)
+			-- 反動で視点が跳ねる（リボルバーは大きく）
+			recoilKick(d.heavy and 0.075 or 0.03)
+			shake(d.heavy and 0.45 or 0.2)
+			fovPunch(d.heavy and 2.5 or 1)
 		end
 	elseif kind == "draw" then
 		local ch = charOf(d.userId)
@@ -10271,8 +10399,14 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 		spark(d.pos, true, Color3.fromRGB(255, 255, 255))
 		playAt(SFX.hit, d.pos, 1, 1.9)
 		floatText(d.pos + Vector3.new(0, 1.5, 0), "PARRY", Color3.fromRGB(190, 225, 255), 34)
-		if d.to == player.UserId or d.by == player.UserId then
-			shake(0.6)
+		if d.to == player.UserId then
+			-- 受け流し成功：一瞬スローに見せる（寄る＋色が抜ける）＋高い金属音
+			camFx.slowUntil = os.clock() + 0.42
+			fovPunch(-10)
+			shake(0.5)
+			playAt(SFX.draw, d.pos, 0.9, 2.4)
+		elseif d.by == player.UserId then
+			shake(0.7)
 		end
 	elseif kind == "shotCancel" then
 		toast("Knocked off aim!", "bad")
@@ -10472,12 +10606,12 @@ local function onActivate(tool)
 		local target = pickMeleeTarget(w.range + 1.5)
 		if target then
 			faceTarget(target)
+			setFocus(target)
 		end
-		-- Roblox標準の Animate スクリプトが拾って振りのアニメを出す
-		local anim = Instance.new("StringValue")
-		anim.Name = "toolanim"
-		anim.Value = localCombo == #w.damage and "Lunge" or "Slash"
-		anim.Parent = tool
+		-- 振りの動き（自分の画面ではクリックした瞬間に動かす。他の人の画面には SwingAt で伝わる）
+		if motionOwnSwing then
+			motionOwnSwing(localCombo, localCombo == #w.damage)
+		end
 		local root = getRoot()
 		if root then
 			playAt(SFX.swing, root.Position, 0.45, (id == "Fists" and 1.5 or 1) + localCombo * 0.06)
@@ -10496,6 +10630,7 @@ local function onActivate(tool)
 		local target, aimPos = pickGunTarget(w.range)
 		if target then
 			faceTarget(target)
+			setFocus(target)
 		elseif aimPos then
 			local root = getRoot()
 			if root then
@@ -10544,7 +10679,10 @@ local function dash()
 	Debris:AddItem(lv, duration)
 	Debris:AddItem(a, duration)
 	playAt(SFX.draw, root.Position, 0.5, 1.3)
+	-- 一瞬だけ視野が広がる＋スピード線
 	shake(0.25)
+	fovPunch(12)
+	camFx.lines = 1
 	-- 残像
 	for i = 0, 2 do
 		task.delay(i * 0.04, function()
@@ -10628,7 +10766,8 @@ local function onCharacter(ch)
 	equipped = nil
 	onEquipChanged()
 	watchContainer(ch)
-	shakeAmp = 0
+	camFx.shake = 0
+	camFx.hurt = 0
 end
 player.CharacterAdded:Connect(onCharacter)
 if player.Character then
@@ -10644,6 +10783,1024 @@ player.ChildAdded:Connect(function(c)
 		watchContainer(c)
 	end
 end)
+
+--------------------------------------------------------------------------------
+-- 走る（Shift / スマホは RUN ボタン / ゲームパッドは左スティック押し込み）
+-- 速さはサーバーが決める（金を担いでいる間は走れない）
+--------------------------------------------------------------------------------
+local sprintWanted = false
+local function setSprint(on: boolean)
+	if on == sprintWanted then
+		return
+	end
+	sprintWanted = on
+	R.Sprint:FireServer(on)
+end
+ContextActionService:BindAction("MafiaSprint", function(_, inputState, input)
+	local kind = input and input.UserInputType
+	if kind == Enum.UserInputType.Keyboard then
+		-- キーボードは押している間だけ
+		if inputState == Enum.UserInputState.Begin then
+			setSprint(true)
+		elseif inputState == Enum.UserInputState.End then
+			setSprint(false)
+		end
+	elseif inputState == Enum.UserInputState.Begin then
+		-- スマホのボタン・ゲームパッドは押すたびに切り替え
+		setSprint(not sprintWanted)
+	end
+	-- Shift はシフトロックにも使われるので、他の操作にも渡す
+	return Enum.ContextActionResult.Pass
+end, true, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3)
+ContextActionService:SetTitle("MafiaSprint", "RUN")
+-- 武器パネル・DASH/GUARD ボタンと重ならない位置（GUARD の左）
+ContextActionService:SetPosition("MafiaSprint", UDim2.new(1, -310, 1, -110))
+player.CharacterAdded:Connect(function()
+	sprintWanted = false
+end)
+
+-- 画面の揺れを弱くする（酔いやすい人向け）
+local shakeButton = button(gui, {
+	Name = "ShakeToggle",
+	Size = UDim2.fromOffset(118, 26),
+	Position = UDim2.new(1, -130, 0, 8),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.25,
+	TextSize = 12,
+	Text = "CAMERA SHAKE: FULL",
+})
+shakeButton.Activated:Connect(function()
+	camFx.shakeScale = camFx.shakeScale < 1 and 1 or 0.3
+	shakeButton.Text = camFx.shakeScale < 1 and "CAMERA SHAKE: LOW" or "CAMERA SHAKE: FULL"
+	playUI(SFX.ui, 0.4, 1)
+end)
+
+--------------------------------------------------------------------------------
+-- 視点の動き（カメラ）
+-- 標準のカメラが位置を決めた直後に、その上から重ねる：
+--   走る … 視野が少し広がり、足取りに合わせて小さく揺れる / 曲がる … その方向へわずかに傾く
+--   殴る・斬る … ヒットストップ＋揺れ（しめは寄る） / 踏み込み … 視野が広がる＋スピード線
+--   受け流し … 寄る＋色が抜ける / 撃つ … 反動で跳ねる / 銃を持つ … 肩越しの視点
+--   殴られる … 殴られた方向から揺れる＋ふちが赤くなる / 戦っている間 … 相手がゆるく画面に入り続ける
+--------------------------------------------------------------------------------
+local BASE_FOV = 70
+local camState = {
+	speed = 0,
+	lastYaw = nil :: number?,
+	yawRate = 0,
+	roll = 0,
+	bob = 0,
+	fovBase = BASE_FOV,
+	shoulder = 0,
+	frameYaw = 0,
+	frozen = nil :: CFrame?,
+	hurtShown = -1,
+	linesShown = -1,
+}
+local function angleOf(v: Vector3): number
+	return math.atan2(-v.X, -v.Z)
+end
+local function wrapAngle(a: number): number
+	return (a + math.pi) % (2 * math.pi) - math.pi
+end
+
+local function cameraStep(dt: number)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	dt = math.min(dt, 0.1)
+	local now = os.clock()
+	-- ヒットストップ：一瞬だけ視点を止める
+	if now < camFx.hitstopUntil and camState.frozen then
+		camera.CFrame = camState.frozen
+		return
+	end
+	local scale = camFx.shakeScale
+	local hum, root = getHum(), getRoot()
+	local base = camera.CFrame
+
+	-- 走る速さ・曲がる速さ
+	local speed, sprinting, grounded = 0, false, true
+	if hum and root and hum.Health > 0 then
+		speed = flat(root.AssemblyLinearVelocity).Magnitude
+		local ch = player.Character
+		sprinting = ch ~= nil and ch:GetAttribute("Sprinting") == true and speed > 18
+		grounded = hum.FloorMaterial ~= Enum.Material.Air
+		local yaw = angleOf(root.CFrame.LookVector)
+		local rate = camState.lastYaw and wrapAngle(yaw - camState.lastYaw) / math.max(dt, 1 / 240) or 0
+		camState.lastYaw = yaw
+		camState.yawRate += (rate - camState.yawRate) * (1 - math.exp(-dt * 10))
+	else
+		camState.lastYaw = nil
+		camState.yawRate = 0
+	end
+	camState.speed += (speed - camState.speed) * (1 - math.exp(-dt * 8))
+	local moving = math.clamp((camState.speed - 2) / 14, 0, 1.6)
+
+	-- 曲がる方向へわずかに傾く
+	local rollTarget = math.clamp(camState.yawRate * 0.012 * moving, -0.05, 0.05) * scale
+	camState.roll += (rollTarget - camState.roll) * (1 - math.exp(-dt * 6))
+
+	-- 足取りに合わせた小さな揺れ
+	if grounded and camState.speed > 2 then
+		camState.bob += dt * camState.speed * 0.42
+	end
+	local bobAmp = math.clamp((camState.speed - 2) / 20, 0, 1) * (sprinting and 1 or 0.4) * scale
+	local bobX = math.sin(camState.bob) * 0.05 * bobAmp
+	local bobY = -math.abs(math.sin(camState.bob)) * 0.08 * bobAmp
+	local bobRoll = math.sin(camState.bob) * 0.006 * bobAmp
+
+	-- 視野：走ると広がる / 銃を構えると少し寄る / 一瞬の変化（fovPunch）
+	local w = equipped and Config.Weapons[equipped:GetAttribute("WeaponId")]
+	local gun = w ~= nil and w.gun == true
+	local fovTarget = BASE_FOV
+	if sprinting then
+		fovTarget += 8 * (0.5 + scale * 0.5) * math.clamp((camState.speed - 16) / 9, 0, 1)
+	end
+	if gun then
+		fovTarget -= 3
+	end
+	camState.fovBase += (fovTarget - camState.fovBase) * (1 - math.exp(-dt * 5))
+	camFx.slow += ((now < camFx.slowUntil and 1 or 0) - camFx.slow) * (1 - math.exp(-dt * 12))
+	camFx.fov *= math.exp(-dt * (camFx.slow > 0.3 and 3 or 7))
+	camera.FieldOfView = math.clamp(camState.fovBase + camFx.fov, 40, 100)
+
+	-- 受け流しのスロー：色が抜けて少しコントラストが上がる
+	grade.Saturation = -0.75 * camFx.slow
+	grade.Contrast = 0.12 * camFx.slow
+
+	-- 肩越しの視点（銃を持っている間。一人称に寄っているときはしない）
+	local subjectDist = (camera.Focus.Position - base.Position).Magnitude
+	local shoulderTarget = (gun and subjectDist > 2) and 1 or 0
+	camState.shoulder += (shoulderTarget - camState.shoulder) * (1 - math.exp(-dt * 7))
+
+	-- 戦っている相手をゆるく画面に入れる（体のまわりを少しだけ回す）
+	local yawAdj = 0
+	local foe = camFx.focus
+	if foe and now < camFx.focusUntil and root and subjectDist > 2 then
+		local fr = foe:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local fh = foe:FindFirstChildOfClass("Humanoid")
+		if fr and fh and fh.Health > 0 and (fr.Position - root.Position).Magnitude < 45 then
+			local look, to = flat(base.LookVector), flat(fr.Position - base.Position)
+			if look.Magnitude > 0.01 and to.Magnitude > 0.01 then
+				local d = wrapAngle(angleOf(to) - angleOf(look))
+				if math.abs(d) < math.rad(75) then
+					yawAdj = math.clamp(d * 0.3, -0.13, 0.13)
+				end
+			end
+		end
+	end
+	camState.frameYaw += (yawAdj - camState.frameYaw) * (1 - math.exp(-dt * 3))
+
+	-- 殴られた方向からの揺れ（ばね）
+	camFx.pushVel += (-camFx.push * 160 - camFx.pushVel * 14) * dt
+	camFx.push += camFx.pushVel * dt
+
+	-- 細かい揺れ・反動
+	local jitter = Vector3.zero
+	if camFx.shake > 0.01 then
+		jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * camFx.shake
+		camFx.shake *= math.exp(-dt * 14)
+	else
+		camFx.shake = 0
+	end
+	camFx.recoil *= math.exp(-dt * 12)
+
+	local final = base
+	if math.abs(camState.frameYaw) > 0.0005 then
+		local pivot = camera.Focus.Position
+		final = CFrame.new(pivot) * CFrame.Angles(0, camState.frameYaw, 0) * CFrame.new(-pivot) * final
+	end
+	final = final
+		* CFrame.new(
+			Vector3.new(1.7 * camState.shoulder + bobX, 0.3 * camState.shoulder + bobY, 0) + jitter + camFx.push
+		)
+		* CFrame.Angles(camFx.recoil, 0, camState.roll + bobRoll - camFx.push.X * 0.08)
+	camera.CFrame = final
+	camState.frozen = final
+
+	-- 画面のふちの赤み・スピード線（変わったときだけ書く）
+	camFx.hurt *= math.exp(-dt * 2.2)
+	local hurtT = math.floor((1 - camFx.hurt * 0.55) * 100 + 0.5) / 100
+	if hurtT ~= camState.hurtShown then
+		camState.hurtShown = hurtT
+		for _, f in ipairs(hurtEdges) do
+			f.BackgroundTransparency = hurtT
+		end
+	end
+	camFx.lines *= math.exp(-dt * 7)
+	local linesT = math.floor((1 - camFx.lines * 0.65) * 100 + 0.5) / 100
+	if linesT ~= camState.linesShown then
+		camState.linesShown = linesT
+		for _, f in ipairs(speedLines) do
+			f.BackgroundTransparency = linesT
+		end
+	end
+end
+RunService:BindToRenderStep("MafiaCamera", Enum.RenderPriority.Camera.Value + 1, cameraStep)
+
+-- 自分が殴られたとき：殴られた方向から視点を押す
+local function watchOwnHits(ch: Model)
+	ch:GetAttributeChangedSignal("HitAt"):Connect(function()
+		local dir = ch:GetAttribute("HitDir")
+		local camera = workspace.CurrentCamera
+		if typeof(dir) ~= "Vector3" or not camera then
+			return
+		end
+		local heavy = ch:GetAttribute("HitHeavy") == true
+		local v = camera.CFrame:VectorToObjectSpace(dir)
+		camFx.pushVel += Vector3.new(v.X, 0.15, v.Z) * (heavy and 9 or 5) * camFx.shakeScale
+	end)
+end
+player.CharacterAdded:Connect(watchOwnHits)
+if player.Character then
+	watchOwnHits(player.Character)
+end
+
+--------------------------------------------------------------------------------
+-- モーション（体の動き）
+-- 標準のアニメ（歩く・待機）の上に、コードで作った姿勢を毎フレーム重ねる。
+-- 全員（プレイヤーも NPC も）を各画面で計算する。サーバーが入れる属性が合図：
+--   SwingAt/SwingN（振り）, AttackAt（NPC の溜め）, ParryUntil（受け流し）, ShotAt/DrawAt/ReloadUntil（銃）,
+--   HitAt/HitDir/HitHeavy（殴られた）, StaggerUntil（よろけ）, Sprinting（走る）
+-- 振りはどれも「溜め → 当たる → 振り切り」の3段階。NPC も同じ動きなので、溜めを見て受け流せる。
+--------------------------------------------------------------------------------
+type Angles = { number } -- { x, y, z, 下げる量 }
+type Pose = { [string]: Angles }
+type Move = { Pose } -- { 溜め, 当たる, 振り切り }
+
+-- 腕は「この角度にする」（アニメと置き換え）、胴・首・脚は「アニメに足す」
+local ARM = { RightShoulder = true, LeftShoulder = true, RightElbow = true, LeftElbow = true, RightWrist = true }
+local JOINT_NAMES = {
+	"Root",
+	"Waist",
+	"Neck",
+	"RightShoulder",
+	"LeftShoulder",
+	"RightElbow",
+	"LeftElbow",
+	"RightWrist",
+	"RightHip",
+	"LeftHip",
+	"RightKnee",
+	"LeftKnee",
+}
+local IS_JOINT = {}
+for _, n in ipairs(JOINT_NAMES) do
+	IS_JOINT[n] = true
+end
+
+-- 両手持ち：右腕から左腕を作る（左手が右手のそばに来るように）
+local function twoHand(p: Pose): Pose
+	local rs, re = p.RightShoulder, p.RightElbow
+	if rs and not p.LeftShoulder then
+		p.LeftShoulder = { rs[1] - 0.05, 0, math.clamp(rs[3] + 0.95, -1, 1.3) }
+		p.LeftElbow = { (re and re[1] or 0) + 0.35, 0, 0 }
+	end
+	return p
+end
+-- 構えにない関節は 0、各コマにない関節は構えの値で埋める（コマ同士を同じ形にしておく）
+local function fill(stance: Pose, frames: { Pose }): Move
+	for _, f in ipairs(frames) do
+		for n in pairs(f) do
+			if not stance[n] then
+				stance[n] = { 0, 0, 0, 0 }
+			end
+		end
+	end
+	for _, f in ipairs(frames) do
+		for n, a in pairs(stance) do
+			if not f[n] then
+				f[n] = a
+			end
+		end
+	end
+	return frames
+end
+
+-- 素手：構えは両こぶしをあごの前に
+local FIST_STANCE: Pose = {
+	RightShoulder = { 1.0, 0, -0.35 },
+	RightElbow = { 1.9, 0, 0 },
+	LeftShoulder = { 1.05, 0, 0.4 },
+	LeftElbow = { 2.0, 0, 0 },
+	Waist = { 0, -0.15, 0 },
+	Neck = { 0, 0.15, 0 },
+}
+local FIST_MOVES: { Move } = {
+	-- 1: 左ジャブ
+	fill(FIST_STANCE, {
+		{ LeftShoulder = { 0.85, 0, 0.4 }, LeftElbow = { 2.25, 0, 0 }, Waist = { 0.03, -0.05, 0 } },
+		{
+			LeftShoulder = { 1.62, 0, 0.18 },
+			LeftElbow = { 0.08, 0, 0 },
+			Waist = { -0.05, -0.4, 0 },
+			Neck = { 0, 0.3, 0 },
+			Root = { -0.06, 0, 0 },
+		},
+		{ LeftShoulder = { 1.45, 0, 0.25 }, LeftElbow = { 0.5, 0, 0 }, Waist = { -0.03, -0.3, 0 } },
+	}),
+	-- 2: 右フック
+	fill(FIST_STANCE, {
+		{ RightShoulder = { 1.0, 0, 0.55 }, RightElbow = { 1.5, 0, 0 }, Waist = { 0, -0.5, 0 } },
+		{
+			RightShoulder = { 1.55, 0, -0.15 },
+			RightElbow = { 1.35, 0, 0 },
+			Waist = { -0.05, 0.55, 0 },
+			Neck = { 0, -0.4, 0 },
+			Root = { -0.05, 0.1, 0 },
+		},
+		{ RightShoulder = { 1.4, 0, -0.6 }, RightElbow = { 1.4, 0, 0 }, Waist = { -0.03, 0.75, 0 } },
+	}),
+	-- 3: しめのボディブロー（沈み込んで突き上げる）
+	fill(FIST_STANCE, {
+		{
+			RightShoulder = { 0.25, 0, 0.2 },
+			RightElbow = { 1.7, 0, 0 },
+			Waist = { 0.05, -0.5, 0 },
+			Root = { -0.12, 0, 0, -0.3 },
+			RightHip = { 0.3, 0, 0 },
+			LeftHip = { 0.3, 0, 0 },
+			RightKnee = { -0.55, 0, 0 },
+			LeftKnee = { -0.55, 0, 0 },
+		},
+		{
+			RightShoulder = { 1.35, 0, -0.2 },
+			RightElbow = { 0.55, 0, 0 },
+			Waist = { -0.15, 0.5, 0 },
+			Neck = { 0, -0.3, 0 },
+			Root = { -0.25, 0, 0, -0.4 },
+			RightHip = { 0.4, 0, 0 },
+			LeftHip = { 0.35, 0, 0 },
+			RightKnee = { -0.7, 0, 0 },
+			LeftKnee = { -0.6, 0, 0 },
+		},
+		{
+			RightShoulder = { 1.75, 0, -0.25 },
+			RightElbow = { 0.4, 0, 0 },
+			Waist = { -0.05, 0.65, 0 },
+			Root = { -0.15, 0, 0, -0.2 },
+			RightHip = { 0.2, 0, 0 },
+			LeftHip = { 0.2, 0, 0 },
+			RightKnee = { -0.35, 0, 0 },
+			LeftKnee = { -0.35, 0, 0 },
+		},
+	}),
+}
+
+-- 木刀・日本刀：両手で中段に構える（刀身は手首で前へ倒す）
+local BLADE_STANCE: Pose = twoHand({
+	RightShoulder = { 0.5, 0, -0.35 },
+	RightElbow = { 0.4, 0, 0 },
+	RightWrist = { -0.35, 0, 0 },
+	Waist = { 0, -0.1, 0 },
+	Root = { -0.04, 0, 0 },
+})
+local BLADE_MOVES: { Move } = {
+	-- 1: 袈裟斬り（右肩の上から左下へ）
+	fill(BLADE_STANCE, {
+		twoHand({
+			RightShoulder = { 2.7, 0, 0.35 },
+			RightElbow = { 0.9, 0, 0 },
+			RightWrist = { 0, 0, 0 },
+			Waist = { 0.08, -0.55, 0 },
+			Neck = { 0, 0.35, 0 },
+		}),
+		twoHand({
+			RightShoulder = { 1.35, 0, -0.55 },
+			RightElbow = { 0.25, 0, 0 },
+			RightWrist = { -1.0, 0, 0 },
+			Waist = { -0.12, 0.35, 0 },
+			Neck = { 0, -0.2, 0 },
+			Root = { -0.1, 0, 0 },
+		}),
+		twoHand({
+			RightShoulder = { 0.55, 0, -0.75 },
+			RightElbow = { 0.15, 0, 0 },
+			RightWrist = { -0.9, 0, 0 },
+			Waist = { -0.08, 0.6, 0 },
+			Root = { -0.08, 0, 0 },
+		}),
+	}),
+	-- 2: 斬り返し（左下から右上へ）
+	fill(BLADE_STANCE, {
+		twoHand({
+			RightShoulder = { 0.45, 0, -0.85 },
+			RightElbow = { 0.2, 0, 0 },
+			RightWrist = { -0.6, 0, 0 },
+			Waist = { 0, 0.55, 0 },
+			Neck = { 0, -0.3, 0 },
+		}),
+		twoHand({
+			RightShoulder = { 1.45, 0, 0.05 },
+			RightElbow = { 0.3, 0, 0 },
+			RightWrist = { -1.0, 0, 0 },
+			Waist = { -0.1, -0.25, 0 },
+			Root = { -0.08, 0, 0 },
+		}),
+		twoHand({
+			RightShoulder = { 2.35, 0, 0.45 },
+			RightElbow = { 0.55, 0, 0 },
+			RightWrist = { -0.6, 0, 0 },
+			Waist = { 0.05, -0.6, 0 },
+		}),
+	}),
+	-- 3: しめの真っ向斬り（頭の上から振り下ろして踏み込む）
+	fill(BLADE_STANCE, {
+		twoHand({
+			RightShoulder = { 3.05, 0, -0.1 },
+			RightElbow = { 0.6, 0, 0 },
+			RightWrist = { 0, 0, 0 },
+			Waist = { 0.18, -0.05, 0 },
+			Neck = { -0.12, 0, 0 },
+			Root = { 0.05, 0, 0 },
+		}),
+		twoHand({
+			RightShoulder = { 1.3, 0, -0.25 },
+			RightElbow = { 0.15, 0, 0 },
+			RightWrist = { -0.9, 0, 0 },
+			Waist = { -0.3, 0, 0 },
+			Neck = { 0.2, 0, 0 },
+			Root = { -0.18, 0, 0, -0.45 },
+			RightHip = { 0.7, 0, 0 },
+			RightKnee = { -0.5, 0, 0 },
+			LeftHip = { -0.25, 0, 0 },
+			LeftKnee = { -0.7, 0, 0 },
+		}),
+		twoHand({
+			RightShoulder = { 0.6, 0, -0.3 },
+			RightElbow = { 0.1, 0, 0 },
+			RightWrist = { -0.75, 0, 0 },
+			Waist = { -0.35, 0.05, 0 },
+			Root = { -0.2, 0, 0, -0.5 },
+			RightHip = { 0.7, 0, 0 },
+			RightKnee = { -0.5, 0, 0 },
+			LeftHip = { -0.25, 0, 0 },
+			LeftKnee = { -0.7, 0, 0 },
+		}),
+	}),
+}
+
+-- 受け流し：刀を横にして受ける
+local PARRY_POSE: Pose = twoHand({
+	RightShoulder = { 1.45, 0, -0.25 },
+	RightElbow = { 0.55, 0, 0 },
+	RightWrist = { 0, 1.5, 0 },
+	Waist = { 0.05, 0.1, 0 },
+	Root = { 0.05, 0, 0 },
+})
+-- 銃：拳銃は片手、リボルバーは両手で構える
+local PISTOL_AIM: Pose = {
+	RightShoulder = { 1.55, 0, -0.12 },
+	RightElbow = { 0.05, 0, 0 },
+	RightWrist = { 0, 0, 0 },
+	Waist = { 0, 0.15, 0 },
+	Neck = { 0, -0.15, 0 },
+}
+local REVOLVER_AIM: Pose = {
+	RightShoulder = { 1.5, 0, -0.3 },
+	RightElbow = { 0.1, 0, 0 },
+	RightWrist = { 0, 0, 0 },
+	LeftShoulder = { 1.45, 0, 0.75 },
+	LeftElbow = { 0.35, 0, 0 },
+	Waist = { 0, 0.1, 0 },
+	Neck = { 0.05, -0.1, 0 },
+}
+local RELOAD_POSE: Pose = {
+	RightShoulder = { 0.9, 0, -0.45 },
+	RightElbow = { 1.0, 0, 0 },
+	LeftShoulder = { 0.9, 0, 0.75 },
+	LeftElbow = { 1.2, 0, 0 },
+	Neck = { -0.35, 0, 0 },
+}
+-- 殴られて倒れる（後ろへ / 前へ）
+local DOWN_BACK: Pose = {
+	Root = { 1.3, 0, 0, -2.2 },
+	Neck = { -0.45, 0, 0 },
+	RightHip = { 0.5, 0, 0 },
+	LeftHip = { 0.3, 0, 0 },
+	RightKnee = { -0.9, 0, 0 },
+	LeftKnee = { -0.5, 0, 0 },
+	RightShoulder = { 0.4, 0, 0.9 },
+	LeftShoulder = { 0.6, 0, -0.8 },
+	RightElbow = { 0.3, 0, 0 },
+	LeftElbow = { 0.4, 0, 0 },
+}
+local DOWN_FRONT: Pose = {
+	Root = { -1.25, 0, 0, -2.1 },
+	Neck = { 0.5, 0, 0 },
+	RightHip = { -0.3, 0, 0 },
+	LeftHip = { -0.1, 0, 0 },
+	RightKnee = { -0.6, 0, 0 },
+	LeftKnee = { -0.3, 0, 0 },
+	RightShoulder = { 2.0, 0, 0.3 },
+	LeftShoulder = { 2.0, 0, -0.3 },
+	RightElbow = { 0.6, 0, 0 },
+	LeftElbow = { 0.6, 0, 0 },
+}
+
+-- 振りの時間（溜めの終わり, 当たる, 振り切りの終わり, 構えに戻る）
+local TIMING = {
+	fists = { 0.07, 0.13, 0.27, 0.42 },
+	blade = { 0.09, 0.16, 0.34, 0.52 },
+	npc = { 0.28, 0.36, 0.52, 0.72 }, -- NPC は溜めが長い（受け流しの合図）
+}
+local KNOCKDOWN = { fall = 0.22, hold = 0.85, up = 1.35 }
+
+local function easeOut(t: number): number
+	return 1 - (1 - t) * (1 - t)
+end
+local function smooth(t: number): number
+	return t * t * (3 - 2 * t)
+end
+-- a から b へ。b にある関節だけを作る（a にない関節は b の値）
+local function lerpPose(a: Pose, b: Pose, t: number, out: Pose): Pose
+	table.clear(out)
+	for n, vb in pairs(b) do
+		local va = a[n] or vb
+		out[n] = {
+			va[1] + (vb[1] - va[1]) * t,
+			va[2] + (vb[2] - va[2]) * t,
+			va[3] + (vb[3] - va[3]) * t,
+			(va[4] or 0) + ((vb[4] or 0) - (va[4] or 0)) * t,
+		}
+	end
+	return out
+end
+local function copyPose(p: Pose): Pose
+	local c = {}
+	for n, a in pairs(p) do
+		c[n] = { a[1], a[2], a[3], a[4] or 0 }
+	end
+	return c
+end
+
+type Joint = { m: Motor6D, lastW: CFrame?, base: CFrame? }
+type Rig = {
+	model: Model,
+	joints: { [string]: Joint },
+	t: number, -- この体の時計（ヒットストップ中は止まる）
+	freezeUntil: number, -- os.clock
+	swingT: number?,
+	swingN: number,
+	swingKind: string,
+	swingFrom: Pose?,
+	hitT: number?,
+	hitDir: Vector3,
+	hitHeavy: boolean,
+	shotT: number?,
+	drawT: number?,
+	aimUntil: number,
+	combatUntil: number,
+	lean: number,
+	leanV: number,
+	bank: number,
+	lastYaw: number?,
+	yawRate: number,
+	prevSpeed: number,
+	accel: number,
+	stanceW: number,
+	aimW: number,
+	culled: boolean,
+	arms: Pose, -- このフレームの腕
+	add: Pose, -- このフレームの足し分
+	work: Pose,
+	conns: { RBXScriptConnection },
+}
+local rigs: { [Model]: Rig } = {}
+
+local function weaponOf(model: Model): (string?, any)
+	local tool = model:FindFirstChildOfClass("Tool")
+	local id = tool and tool:GetAttribute("WeaponId")
+	return id, id and Config.Weapons[id]
+end
+local function meleeKind(model: Model): string
+	if CollectionService:HasTag(model, "MafiaNPC") then
+		return "npc"
+	end
+	local id, w = weaponOf(model)
+	if w and w.melee and id ~= "Fists" then
+		return "blade"
+	end
+	return "fists"
+end
+
+local function findJoints(rig: Rig)
+	for _, d in ipairs(rig.model:GetDescendants()) do
+		if d:IsA("Motor6D") and IS_JOINT[d.Name] and not rig.joints[d.Name] then
+			rig.joints[d.Name] = { m = d }
+		end
+	end
+end
+
+local function startSwing(rig: Rig, n: number, startT: number)
+	rig.swingFrom = rig.swingT and copyPose(rig.arms) or nil
+	rig.swingT = startT
+	rig.swingN = math.clamp(n, 1, 3)
+	rig.swingKind = meleeKind(rig.model)
+	rig.combatUntil = math.max(rig.combatUntil, startT + 5)
+end
+
+local function track(model: Model)
+	if rigs[model] or not model:IsA("Model") then
+		return
+	end
+	local rig: Rig = {
+		model = model,
+		joints = {},
+		t = 0,
+		freezeUntil = 0,
+		swingT = nil,
+		swingN = 1,
+		swingKind = "fists",
+		swingFrom = nil,
+		hitT = nil,
+		hitDir = Vector3.zero,
+		hitHeavy = false,
+		shotT = nil,
+		drawT = nil,
+		aimUntil = 0,
+		combatUntil = 0,
+		lean = 0,
+		leanV = 0,
+		bank = 0,
+		lastYaw = nil,
+		yawRate = 0,
+		prevSpeed = 0,
+		accel = 0,
+		stanceW = 0,
+		aimW = 0,
+		culled = false,
+		arms = {},
+		add = {},
+		work = {},
+		conns = {},
+	}
+	rigs[model] = rig
+	local isMine = model == player.Character
+	local function on(name: string, fn: () -> ())
+		table.insert(rig.conns, model:GetAttributeChangedSignal(name):Connect(fn))
+	end
+	on("SwingAt", function()
+		-- 自分の振りはクリックした瞬間に始めているので、サーバーからの合図は使わない
+		if not isMine then
+			startSwing(rig, model:GetAttribute("SwingN") or 1, rig.t)
+		end
+	end)
+	on("AttackAt", function()
+		local at = model:GetAttribute("AttackAt")
+		if typeof(at) == "number" then
+			-- NPC：当たる 0.3 秒前から溜めを見せる
+			local lead = at - workspace:GetServerTimeNow()
+			startSwing(rig, model:GetAttribute("SwingN") or 1, rig.t + lead - TIMING.npc[2] + 0.06)
+		end
+	end)
+	on("HitAt", function()
+		local dir = model:GetAttribute("HitDir")
+		rig.hitT = rig.t
+		rig.hitDir = typeof(dir) == "Vector3" and dir or Vector3.zero
+		rig.hitHeavy = model:GetAttribute("HitHeavy") == true
+		rig.combatUntil = math.max(rig.combatUntil, rig.t + 5)
+	end)
+	on("ShotAt", function()
+		rig.shotT = rig.t
+		rig.aimUntil = rig.t + 2.5
+	end)
+	on("DrawAt", function()
+		rig.drawT = rig.t
+		rig.aimUntil = rig.t + 2.5
+	end)
+	on("ParryUntil", function()
+		rig.combatUntil = math.max(rig.combatUntil, rig.t + 5)
+	end)
+	findJoints(rig)
+	table.insert(
+		rig.conns,
+		model.DescendantAdded:Connect(function(d)
+			if d:IsA("Motor6D") and IS_JOINT[d.Name] then
+				findJoints(rig)
+			end
+		end)
+	)
+end
+local function untrack(model: Model)
+	local rig = rigs[model]
+	if rig then
+		for _, c in ipairs(rig.conns) do
+			c:Disconnect()
+		end
+		rigs[model] = nil
+	end
+end
+
+local function addTo(add: Pose, n: string, a: Angles, w: number)
+	local o = add[n]
+	if not o then
+		o = { 0, 0, 0, 0 }
+		add[n] = o
+	end
+	o[1] += a[1] * w
+	o[2] += a[2] * w
+	o[3] += a[3] * w
+	o[4] += (a[4] or 0) * w
+end
+-- 姿勢を「腕」と「足し分」に分けて入れる。
+-- 腕は後から入れた動きが上に重なる（構え → 振り → 受け流し・銃 → 殴られた の順に呼ぶ）
+local function apply(rig: Rig, pose: Pose, w: number, armW: { [string]: number }, bodyW: number?)
+	w = math.clamp(w, 0, 1)
+	local bw = bodyW or w
+	for n, a in pairs(pose) do
+		if ARM[n] then
+			if w > 0.001 then
+				local o = rig.arms[n]
+				if not o then
+					o = { 0, 0, 0, 0 }
+					rig.arms[n] = o
+				end
+				local W = armW[n] or 0
+				if W <= 0 then
+					o[1], o[2], o[3] = a[1], a[2], a[3]
+					armW[n] = w
+				else
+					o[1] += (a[1] - o[1]) * w
+					o[2] += (a[2] - o[2]) * w
+					o[3] += (a[3] - o[3]) * w
+					armW[n] = W + (1 - W) * w
+				end
+			end
+		elseif bw > 0.001 then
+			addTo(rig.add, n, a, bw)
+		end
+	end
+end
+
+-- 1フレーム分の姿勢を作る
+local armWeights: { [string]: number } = {}
+local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
+	local model = rig.model
+	local t = rig.t
+	local add = rig.add
+	for _, a in pairs(add) do
+		a[1], a[2], a[3], a[4] = 0, 0, 0, 0
+	end
+	table.clear(armWeights)
+
+	-- 走り：速さで前に傾き、曲がる方へ体を倒す。急に止まるとつんのめる（ばね）
+	local speed = flat(root.AssemblyLinearVelocity).Magnitude
+	local accel = (speed - rig.prevSpeed) / math.max(dt, 1 / 240)
+	rig.prevSpeed = speed
+	rig.accel += (accel - rig.accel) * (1 - math.exp(-dt * 12))
+	local sprint = model:GetAttribute("Sprinting") == true and speed > 18
+	local leanTarget = -0.075 * math.min(speed / 16, 1.6)
+		+ (sprint and -0.07 or 0)
+		+ math.clamp(rig.accel, -60, 0) * 0.004
+	rig.leanV += ((leanTarget - rig.lean) * 120 - rig.leanV * 13) * dt
+	rig.lean += rig.leanV * dt
+	local yaw = angleOf(root.CFrame.LookVector)
+	local rate = rig.lastYaw and wrapAngle(yaw - rig.lastYaw) / math.max(dt, 1 / 240) or 0
+	rig.lastYaw = yaw
+	rig.yawRate += (rate - rig.yawRate) * (1 - math.exp(-dt * 8))
+	local bankTarget = math.clamp(rig.yawRate * 0.05 * math.min(speed / 16, 1.5), -0.3, 0.3)
+	rig.bank += (bankTarget - rig.bank) * (1 - math.exp(-dt * 8))
+	addTo(add, "Root", { rig.lean, 0, rig.bank }, 1)
+	addTo(add, "Neck", { -rig.lean * 0.5, 0, -rig.bank * 0.5 }, 1)
+	-- 踏み込み中は低い姿勢
+	local low = math.clamp((speed - 35) / 25, 0, 1)
+	if low > 0 then
+		apply(rig, {
+			Root = { -0.4, 0, 0, -0.35 },
+			RightHip = { 0.45, 0, 0 },
+			LeftHip = { 0.2, 0, 0 },
+			RightKnee = { -0.6, 0, 0 },
+			LeftKnee = { -0.6, 0, 0 },
+		}, low, armWeights)
+	end
+
+	local id, w = weaponOf(model)
+	local isNpc = CollectionService:HasTag(model, "MafiaNPC")
+	local melee = isNpc or (w and w.melee)
+	local now = workspace:GetServerTimeNow()
+
+	-- 構え（戦っている間だけ。走っているときは腕を振る）
+	local stanceTarget = (melee and t < rig.combatUntil and not sprint and low < 0.5) and 1 or 0
+	rig.stanceW += (stanceTarget - rig.stanceW) * (1 - math.exp(-dt * 8))
+	local stance = (w and w.melee and id ~= "Fists") and BLADE_STANCE or FIST_STANCE
+
+	-- 振り：溜め → 当たる → 振り切り → 構えに戻る
+	local swingPose: Pose?, swingW = nil, 0
+	if rig.swingT then
+		local kind = rig.swingKind
+		local tm = TIMING[kind] or TIMING.fists
+		local moves = kind == "blade" and BLADE_MOVES or FIST_MOVES
+		local move = moves[rig.swingN] or moves[1]
+		local base = kind == "blade" and BLADE_STANCE or FIST_STANCE
+		local finisher = rig.swingN == 3 and kind ~= "npc"
+		local st = (t - rig.swingT) / (finisher and 1.25 or 1)
+		local from = rig.swingFrom or base
+		local work = rig.work
+		local pose: Pose?, weight = nil, 1
+		if st < 0 then
+			pose = nil
+		elseif st < tm[1] then
+			pose = lerpPose(from, move[1], easeOut(st / tm[1]), work)
+		elseif st < tm[2] then
+			pose = lerpPose(move[1], move[2], (st - tm[1]) / (tm[2] - tm[1]), work)
+		elseif st < tm[3] then
+			pose = lerpPose(move[2], move[3], easeOut((st - tm[2]) / (tm[3] - tm[2])), work)
+		elseif st < tm[4] then
+			local k = smooth((st - tm[3]) / (tm[4] - tm[3]))
+			pose = lerpPose(move[3], base, k, work)
+			weight = math.max(1 - k, rig.stanceW)
+		else
+			rig.swingT = nil
+			rig.swingFrom = nil
+		end
+		swingPose, swingW = pose, pose and weight or 0
+	end
+	-- 振りのコマは構えを含んだ形なので、胴の足し分は振りの分だけ構えを減らす
+	apply(rig, stance, rig.stanceW, armWeights, rig.stanceW * (1 - swingW))
+	if swingPose then
+		apply(rig, swingPose, swingW, armWeights)
+	end
+
+	-- 受け流しの構え（刀を横に）
+	local parryLeft = (model:GetAttribute("ParryUntil") or 0) - now
+	if parryLeft > 0 then
+		apply(rig, PARRY_POSE, math.clamp(parryLeft / 0.12, 0, 1), armWeights)
+	end
+
+	-- 銃：構える → 撃つと反動 → しばらくしたら下ろす。リロード
+	if w and w.gun then
+		local aimTarget = t < rig.aimUntil and 1 or 0
+		local rate2 = aimTarget > rig.aimW and 10 or 4
+		rig.aimW += (aimTarget - rig.aimW) * (1 - math.exp(-dt * rate2))
+		local aim = id == "Revolver" and REVOLVER_AIM or PISTOL_AIM
+		apply(rig, aim, rig.aimW, armWeights)
+		if rig.shotT then
+			local since = t - rig.shotT
+			local big = id == "Revolver"
+			local kick = (big and 0.6 or 0.3) * math.exp(-since * (big and 11 or 16))
+			if kick > 0.005 then
+				local o = rig.arms.RightShoulder
+				if o and (armWeights.RightShoulder or 0) > 0 then
+					o[1] += kick
+				end
+				local e = rig.arms.RightElbow
+				if e and (armWeights.RightElbow or 0) > 0 then
+					e[1] += kick * 0.6
+				end
+				addTo(add, "Waist", { kick * 0.3, 0, 0 }, 1)
+				addTo(add, "Neck", { kick * 0.2, 0, 0 }, 1)
+			end
+		end
+		local reloadLeft = (model:GetAttribute("ReloadUntil") or 0) - now
+		if reloadLeft > 0 then
+			local r = copyPose(RELOAD_POSE)
+			r.LeftElbow[1] += math.sin(t * 18) * 0.15
+			apply(rig, r, math.min(1, reloadLeft / 0.15), armWeights)
+		end
+	else
+		rig.aimW = 0
+	end
+
+	-- 殴られた：殴られた向きへのけぞる。しめ（重い一撃）では倒れて起き上がる
+	if rig.hitT then
+		local since = t - rig.hitT
+		local dl = root.CFrame:VectorToObjectSpace(rig.hitDir)
+		if rig.hitHeavy and since < KNOCKDOWN.up then
+			local k
+			if since < KNOCKDOWN.fall then
+				k = easeOut(since / KNOCKDOWN.fall)
+			elseif since < KNOCKDOWN.hold then
+				k = 1
+			else
+				k = 1 - smooth((since - KNOCKDOWN.hold) / (KNOCKDOWN.up - KNOCKDOWN.hold))
+			end
+			apply(rig, dl.Z < -0.3 and DOWN_FRONT or DOWN_BACK, k, armWeights)
+		elseif since < 0.5 then
+			local e = since < 0.06 and since / 0.06 or math.exp(-(since - 0.06) * 7)
+			addTo(add, "Waist", { 0.4 * dl.Z, 0, -0.35 * dl.X }, e)
+			addTo(add, "Neck", { 0.35 * dl.Z, 0, -0.25 * dl.X }, e)
+			addTo(add, "Root", { 0.12 * dl.Z, 0, -0.1 * dl.X }, e)
+			apply(rig, {
+				RightShoulder = { 0.35, 0, 0.45 },
+				LeftShoulder = { 0.35, 0, -0.45 },
+				RightElbow = { 0.6, 0, 0 },
+				LeftElbow = { 0.6, 0, 0 },
+			}, e * 0.6, armWeights)
+		else
+			rig.hitT = nil
+		end
+	end
+	-- よろけ：ふらつく
+	if (model:GetAttribute("StaggerUntil") or 0) > now then
+		addTo(add, "Waist", { -0.12, 0, math.sin(t * 14) * 0.08 }, 1)
+		addTo(add, "Neck", { -0.15, 0, math.sin(t * 11 + 1) * 0.1 }, 1)
+	end
+	return armWeights
+end
+
+-- 関節に書く。アニメが書いていない関節は前の値が残るので、自分が書いた値なら元の値から計算し直す
+local function writeJoint(j: Joint, arm: Angles?, armW: number, add: Angles?)
+	local cur = j.m.Transform
+	local base = (j.lastW ~= nil and cur == j.lastW and j.base) or cur
+	j.base = base
+	local out = base
+	if arm and armW > 0.001 then
+		out = out:Lerp(CFrame.Angles(arm[1], arm[2], arm[3]), math.min(armW, 1))
+	end
+	if add and (add[1] ~= 0 or add[2] ~= 0 or add[3] ~= 0 or add[4] ~= 0) then
+		out = out * CFrame.new(0, add[4], 0) * CFrame.Angles(add[1], add[2], add[3])
+	end
+	j.m.Transform = out
+	j.lastW = out
+end
+local function restoreRig(rig: Rig)
+	for _, j in pairs(rig.joints) do
+		if j.lastW and j.base and j.m.Transform == j.lastW then
+			j.m.Transform = j.base
+		end
+		j.lastW = nil
+	end
+end
+
+local MOTION_RANGE = 160
+RunService.Stepped:Connect(function(_, dt)
+	dt = math.min(dt, 0.1)
+	local camera = workspace.CurrentCamera
+	local eye = camera and camera.CFrame.Position or Vector3.zero
+	local clockNow = os.clock()
+	-- 受け流しのスロー中は全員の動きをゆっくりに
+	local timeScale = 1 - 0.65 * camFx.slow
+	for model, rig in pairs(rigs) do
+		if not model.Parent then
+			untrack(model)
+			continue
+		end
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local far = model ~= player.Character and (root and (root.Position - eye).Magnitude > MOTION_RANGE)
+		if not hum or not root or hum.Health <= 0 or far then
+			if not rig.culled then
+				restoreRig(rig)
+				rig.culled = true
+			end
+			continue
+		end
+		rig.culled = false
+		if clockNow >= rig.freezeUntil then
+			rig.t += dt * timeScale
+		end
+		local weights = poseRig(rig, dt, root, hum)
+		for name, j in pairs(rig.joints) do
+			writeJoint(j, rig.arms[name], weights[name] or 0, rig.add[name])
+		end
+	end
+end)
+
+-- 自分の振り（クリックした瞬間）
+motionOwnSwing = function(n: number, _finisher: boolean)
+	local ch = player.Character
+	local rig = ch and rigs[ch]
+	if rig then
+		startSwing(rig, n, rig.t)
+	end
+end
+-- ヒットストップ：自分と、当たった場所にいる相手の動きを一瞬止める
+motionFreeze = function(pos: Vector3?, duration: number)
+	local untilT = os.clock() + duration
+	local ch = player.Character
+	if ch and rigs[ch] then
+		rigs[ch].freezeUntil = untilT
+	end
+	if pos then
+		for model, rig in pairs(rigs) do
+			local r = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if r and model ~= ch and (r.Position - pos).Magnitude < 4 then
+				rig.freezeUntil = untilT
+			end
+		end
+	end
+end
+
+-- 追いかけるキャラ：プレイヤー全員と NPC 全員
+local function watchPlayer(p: Player)
+	if p.Character then
+		track(p.Character)
+	end
+	p.CharacterAdded:Connect(track)
+	p.CharacterRemoving:Connect(untrack)
+end
+for _, p in ipairs(Players:GetPlayers()) do
+	watchPlayer(p)
+end
+Players.PlayerAdded:Connect(watchPlayer)
+for _, m in ipairs(CollectionService:GetTagged("MafiaNPC")) do
+	track(m)
+end
+CollectionService:GetInstanceAddedSignal("MafiaNPC"):Connect(track)
+CollectionService:GetInstanceRemovedSignal("MafiaNPC"):Connect(untrack)
 
 refreshHUD()
 refreshWeaponPanel()

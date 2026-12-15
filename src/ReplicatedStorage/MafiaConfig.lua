@@ -282,6 +282,8 @@ Config.RIVAL_VAULT_LOOT = 4000 -- 奪える金額（階級の倍率がかかる�
 Config.RIVAL_VAULT_COOLDOWN = 180 -- 金庫がまた満タンになるまで（秒）
 Config.CRACK_TIME = 3 -- 金庫をこじ開けるのにかかる時間
 Config.CARRY_WALKSPEED = 12 -- 金を担いでいる間の速さ
+Config.WALKSPEED = 16 -- 普通に歩く速さ
+Config.SPRINT_WALKSPEED = 25 -- Shift で走る速さ（金を担いでいる間は走れない）
 
 Config.RAID_FIRST_DELAY = { 150, 210 } -- 最初の突撃が来るまで（秒、この間のランダム）
 Config.RAID_INTERVAL = { 240, 360 } -- 2回目以降

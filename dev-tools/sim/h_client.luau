@@ -93,6 +93,114 @@ for i = 1, 4 do sig(t, "Activated"):Fire() __run(0.45) end
 -- dash
 if __cas.MafiaDash then __cas.MafiaDash("MafiaDash", Enum.UserInputState.Begin, nil) end
 __run(1)
+-- ===== camera & motion =====
+local function chk(ok, msg) print((ok and "ok   " or "FAIL ") .. msg) end
+local function joint(name)
+	for _, d in ipairs(p1.Character:GetDescendants()) do
+		if d:IsA("Motor6D") and d.Name == name then return d end
+	end
+end
+local ID = CFrame.new()
+local cam = workspace.CurrentCamera
+-- dash widens the view for a moment
+__equip(p1, "Bokuto")
+__run(3)
+chk(__cas.MafiaDash ~= nil, "dash bound with bokuto")
+__cas.MafiaDash("MafiaDash", Enum.UserInputState.Begin, nil)
+__run(0.05)
+chk(cam.FieldOfView > 74, "dash widens view " .. tostring(cam.FieldOfView))
+__run(2)
+-- sprint (keyboard: hold)
+chk(__cas.MafiaSprint ~= nil, "sprint bound")
+__cas.MafiaSprint("MafiaSprint", Enum.UserInputState.Begin, { UserInputType = Enum.UserInputType.Keyboard })
+__run(0.2)
+chk(p1.Character.Humanoid.WalkSpeed == 25 and p1.Character:GetAttribute("Sprinting") == true, "sprint speeds up " .. tostring(p1.Character.Humanoid.WalkSpeed))
+__cas.MafiaSprint("MafiaSprint", Enum.UserInputState.End, { UserInputType = Enum.UserInputType.Keyboard })
+__run(0.2)
+chk(p1.Character.Humanoid.WalkSpeed == 16, "sprint released")
+-- touch toggles
+__cas.MafiaSprint("MafiaSprint", Enum.UserInputState.Begin, { UserInputType = Enum.UserInputType.Touch })
+__run(0.2)
+chk(p1.Character.Humanoid.WalkSpeed == 25, "touch toggles sprint on")
+p1:SetAttribute("CarryLoot", 0)
+Rm.Sprint.OnServerEvent:Fire(p1, "bad")
+__run(0.1)
+__cas.MafiaSprint("MafiaSprint", Enum.UserInputState.Begin, { UserInputType = Enum.UserInputType.Touch })
+__run(0.2)
+chk(p1.Character.Humanoid.WalkSpeed == 16, "touch toggles sprint off")
+-- swing poses the arms, then they go back to the animation
+local t2 = __equip(p1, "Fists")
+__run(1.2)
+sig(t2, "Activated"):Fire()
+__run(0.1)
+local ls = joint("LeftShoulder")
+chk(ls ~= nil and ls.Transform ~= ID, "jab moves the left arm")
+chk(p1.Character:GetAttribute("SwingAt") ~= nil, "server marks swing")
+__run(8)
+chk(ls.Transform == ID, "arm returns to animation after combat")
+-- heavy hit knocks down and gets up
+p1.Character:SetAttribute("HitDir", Vector3.new(0, 0, 1))
+p1.Character:SetAttribute("HitHeavy", true)
+p1.Character:SetAttribute("HitAt", workspace:GetServerTimeNow())
+__run(0.4)
+local rootJ = joint("Root")
+chk(rootJ.Transform ~= ID and rootJ.Transform.Position.Y < -1, "knocked down " .. tostring(rootJ.Transform.Position))
+__run(2)
+chk(math.abs(rootJ.Transform.Position.Y) < 0.05, "got back up")
+-- NPC wind-up uses the same motion
+local npc
+for _, m in ipairs(game:GetService("CollectionService"):GetTagged("MafiaNPC")) do
+	if m:FindFirstChild("HumanoidRootPart") and (m.HumanoidRootPart.Position - p1.Character.HumanoidRootPart.Position).Magnitude < 150 then npc = m break end
+end
+if npc then
+	local nj
+	for _, d in ipairs(npc:GetDescendants()) do if d:IsA("Motor6D") and d.Name == "RightShoulder" then nj = d end end
+	npc:SetAttribute("SwingN", 2)
+	npc:SetAttribute("AttackAt", workspace:GetServerTimeNow() + 0.3)
+	__run(0.2)
+	chk(nj.Transform ~= ID, "npc winds up")
+else
+	print("no npc near (skipped)")
+end
+-- gun: aim, recoil, shoulder view
+p1:SetAttribute("Money", (p1:GetAttribute("Money") or 0) + 60000)
+p1.Character:PivotTo(CFrame.new(84, 3, -110))
+__run(0.2)
+p1:SetAttribute("Rank", 5)
+local okR, msgR = Rm.Buy.OnServerInvoke(p1, "black", "Revolver")
+chk(okR, "bought revolver " .. tostring(msgR))
+__run(0.2)
+p1.Character:PivotTo(CFrame.new(0, 3, -160))
+local rv = __equip(p1, "Revolver")
+__run(0.5)
+sig(rv, "Activated"):Fire()
+__run(0.5)
+local rs = joint("RightShoulder")
+chk(p1.Character:GetAttribute("ShotAt") ~= nil and rs.Transform ~= ID, "revolver aim pose")
+chk(joint("LeftShoulder").Transform ~= ID, "revolver is two-handed")
+Rm.Reload.OnServerEvent:Fire(p1)
+__run(0.3)
+-- shake toggle
+local sb
+for _, d in ipairs(pg:GetDescendants()) do if d:IsA("TextButton") and d.Name == "ShakeToggle" then sb = d end end
+chk(sb ~= nil, "shake toggle exists")
+sig(sb, "Activated"):Fire()
+chk(sb.Text == "CAMERA SHAKE: LOW", "shake toggle low")
+sig(sb, "Activated"):Fire()
+-- parry slow look
+Rm.FX:FireClient(p1, "parry", { pos = p1.Character.HumanoidRootPart.Position, to = p1.UserId, by = 0 })
+__run(0.15)
+local grade = game:GetService("Lighting"):FindFirstChild("MafiaCombatGrade")
+chk(grade and grade.Saturation < -0.2, "parry drains color " .. tostring(grade and grade.Saturation))
+__run(1.5)
+chk(grade.Saturation > -0.05, "color comes back")
+-- hurt edges
+Rm.FX:FireClient(p1, "hit", { pos = p1.Character.HumanoidRootPart.Position, dmg = 20, kind = "npc", by = 0, to = p1.UserId })
+__run(0.05)
+local edge
+for _, d in ipairs(pg:GetDescendants()) do if d.Name == "HurtEdge" then edge = d end end
+chk(edge and edge.BackgroundTransparency < 0.9, "screen edge goes red")
+__run(3)
 -- death on client
 p1.Character.Humanoid.Health = 0
 __run(6)
