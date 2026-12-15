@@ -8,7 +8,7 @@ local Rm = game.ReplicatedStorage.MafiaRemotes
 local a = __addPlayer("Alice")
 __run(3)
 -- claim ramen1 and yakitori
-for _, target in ipairs({ Vector3.new(13.5, 0, -30), Vector3.new(-13.5, 0, -95) }) do
+for _, target in ipairs({ Vector3.new(10.8, 0, -30), Vector3.new(-10.8, 0, -95) }) do
 	for _, m in ipairs(workspace.NPCs:GetChildren()) do
 		if m.Humanoid.DisplayName == "チンピラ" and (m:GetPivot().Position - target).Magnitude < 10 then m.Humanoid.Health = 0 end
 	end
@@ -45,7 +45,7 @@ for step = 1, 400 do
 						end
 					end
 				end
-				tp(a, Vector3.new(-28, 0, -60))
+				tp(a, Vector3.new(-23, 0, -60))
 			end
 		end
 	end

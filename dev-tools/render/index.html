@@ -156,6 +156,7 @@ for (const p of parts) {
       const br = Math.min(t.br ?? 1, 2.6);
       const lm = lit ? new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.9 })
                      : new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, color: new THREE.Color(1, 1, 1).multiplyScalar(0.55 + br * 0.4) });
+      if (t.ta) lm.opacity = 1 - t.ta;
       const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lm);
       const basis = new THREE.Matrix4().makeBasis(r, u, n);
       basis.setPosition(n.clone().multiplyScalar(d/2 + 0.03));

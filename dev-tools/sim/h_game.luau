@@ -68,8 +68,8 @@ print("== take ramen stall")
 __equip(p1, "Fists")
 local claims = prompts("Claim turf")
 check(#claims == 4, "4 claim prompts")
-local ramenClaim = nearest(claims, Vector3.new(13.5, 0, -30))
-local thug = nearest(thugs, Vector3.new(13.5, 0, -30))
+local ramenClaim = nearest(claims, Vector3.new(10.8, 0, -30))
+local thug = nearest(thugs, Vector3.new(10.8, 0, -30))
 local m0 = p1:GetAttribute("Money")
 ramenClaim.Triggered:Fire(p1)
 __run(0.1)
@@ -92,14 +92,14 @@ collect.Triggered:Fire(p1)
 check(p1:GetAttribute("Money") - m1 >= 780, "collected ~800 after a minute (" .. p1:GetAttribute("Money") - m1 .. ")")
 
 print("== yakitori")
-local yk = nearest(npcs("チンピラ"), Vector3.new(-13.5, 0, -95))
+local yk = nearest(npcs("チンピラ"), Vector3.new(-10.8, 0, -95))
 check(kill(p1, yk, "Fists"), "killed yakitori thug")
-nearest(prompts("Claim turf"), Vector3.new(-13.5, 0, -95)).Triggered:Fire(p1)
+nearest(prompts("Claim turf"), Vector3.new(-10.8, 0, -95)).Triggered:Fire(p1)
 __run(0.1)
 check(p1:GetAttribute("TurfClaimed") == 2, "claimed 2 shops")
-local izClaim = nearest(prompts("Claim turf"), Vector3.new(18, 0, -140))
+local izClaim = nearest(prompts("Claim turf"), Vector3.new(13, 0, -140))
 for _, t in ipairs(npcs("チンピラ")) do
-	if (t:GetPivot().Position - Vector3.new(13, 0, -140)).Magnitude < 16 then kill(p1, t, "Fists") end
+	if (t:GetPivot().Position - Vector3.new(9, 0, -140)).Magnitude < 16 then kill(p1, t, "Fists") end
 end
 izClaim.Triggered:Fire(p1)
 __run(0.1)
@@ -124,7 +124,7 @@ check(workspace.Map:FindFirstChild("HQ_1") and workspace.Map.HQ_1:FindFirstChild
 check(#prompts("Talk") >= 1, "new mentor appeared")
 __equip(p1, "Fists")
 for _, t in ipairs(npcs("チンピラ")) do
-	if (t:GetPivot().Position - Vector3.new(13, 0, -140)).Magnitude < 16 then kill(p1, t, "Fists") end
+	if (t:GetPivot().Position - Vector3.new(9, 0, -140)).Magnitude < 16 then kill(p1, t, "Fists") end
 end
 for _, t in ipairs(npcs("チンピラ")) do print("  thug at", t:GetPivot().Position, t.Humanoid.Health, t:GetAttribute("Hostile")) end print("  tool", p1.Character:FindFirstChildOfClass("Tool"), p1.Character.HumanoidRootPart.Position)
 izClaim.Triggered:Fire(p1)
@@ -148,7 +148,7 @@ local farBuy = Rm.Buy.OnServerInvoke(p1, "black", "Ammo10")
 check(not farBuy, "cannot buy from far away")
 
 print("== guns vs guards")
-local guard = nearest(npcs("黒鉄組 組員"), Vector3.new(21, 0, -190))
+local guard = nearest(npcs("黒鉄組 組員"), Vector3.new(16, 0, -190))
 check(guard ~= nil, "rival guard exists")
 __equip(p1, "Pistol")
 tp(p1, Vector3.new(0, 0, -175))
@@ -227,7 +227,7 @@ __run(2.5)
 check(p1:GetAttribute("RMag") == 6 and p1:GetAttribute("RAmmo") == 5, "revolver reload")
 __equip(p1, "Katana")
 -- parry an NPC blow
-local th2 = nearest(npcs("チンピラ"), Vector3.new(13.5, 0, -30))
+local th2 = nearest(npcs("チンピラ"), Vector3.new(10.8, 0, -30))
 if th2 then
 	tp(p1, th2:GetPivot().Position + Vector3.new(2.5, -3, 0))
 	local hpBefore = p1.Character.Humanoid.Health

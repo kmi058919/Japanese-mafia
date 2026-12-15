@@ -26,11 +26,20 @@ local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
 local World = {}
 
 -- レイアウト
-local FRONT = 18 -- 通り側の建物の正面（x = ±18）
+local FRONT = 13 -- 通り側の建物の正面（x = ±13）。車2台がやっとすれ違える細い通り
+local ROAD = 7.5 -- 車道の半分の幅（車道は x = -7.5〜7.5、歩道は 7.5〜13）
 local WEST_BACK = -62
 local EAST_BACK = 95
 local SOUTH_END = -220
 local ALLEY_Z = -110
+-- 南の広場（大通りの突き当たり）とシネマビル
+local PLAZA_N = SOUTH_END
+local PLAZA_S = -276
+local PLAZA_W = -40
+local PLAZA_E = 56
+local PLAZA_LM_X = 8 -- シネマビルの真ん中
+local PLAZA_LM_W = 44
+local SOUTH_BACK_D = 30 -- 広場の南の建物の奥行き
 local ALLEY_HALF = 6
 local GROUND_FLOOR = 10 -- 1階の高さ
 local FLOOR = 8 -- 2階より上の1階ぶんの高さ
@@ -67,11 +76,14 @@ local C = {
 }
 
 -- ネオン管の色（娯楽ビルとゲートだけに使う。1つのビルに1色）
+-- 赤・青・白が中心で、ピンクはときどき
 local NEON_ACCENTS = {
-	Color3.fromRGB(255, 70, 110),
-	Color3.fromRGB(255, 165, 60),
-	Color3.fromRGB(80, 200, 255),
-	Color3.fromRGB(255, 225, 120),
+	Color3.fromRGB(255, 52, 60),
+	Color3.fromRGB(70, 120, 255),
+	Color3.fromRGB(235, 240, 255),
+	Color3.fromRGB(255, 52, 60),
+	Color3.fromRGB(70, 120, 255),
+	Color3.fromRGB(255, 80, 150),
 }
 local LIT_WARM = { Color3.fromRGB(132, 102, 66), Color3.fromRGB(118, 94, 66), Color3.fromRGB(142, 112, 74) }
 local LIT_COOL = { Color3.fromRGB(108, 118, 126), Color3.fromRGB(124, 130, 134) }
@@ -573,6 +585,329 @@ local function neonFrame(F: Face, u: number, v: number, w: number, h: number, ac
 end
 
 --------------------------------------------------------------------------------
+-- アメリカの古い工業都市の要素（色あせた壁の広告・打ち付けた窓・非常階段）と看板
+--------------------------------------------------------------------------------
+-- 壁に直接ペンキで描いた古い広告（ほとんど消えかけ）
+local function ghostSign(F: Face, u: number, v: number, w: number, h: number, text: string, paint: Color3, ink: Color3)
+	local p = fpanel(F, u, v, w, h, 0.02, paint, M.SmoothPlastic, 0.05)
+	p.Transparency = rand(0.72, 0.84)
+	local _, t = label(p, Enum.NormalId.Front, text, ink, {
+		lit = true,
+		strokeT = 1,
+		font = pick({ Enum.Font.Antique, Enum.Font.GothamBlack, Enum.Font.Bodoni }),
+		pad = 0.08,
+	})
+	t.TextTransparency = rand(0.35, 0.55)
+	-- 上から流れた雨だれで文字が切れている
+	for _ = 1, rng:NextInteger(1, 3) do
+		streak(F, u + rand(-0.45, 0.45) * w, v + h / 2, rand(h * 0.5, h * 1.2), rand(0.4, 1.2), C.grime, 0.6)
+	end
+	return p
+end
+
+-- 板を打ち付けた窓（空き家・閉めた店）
+local function boardedWindow(F: Face, u: number, v: number, w: number, h: number)
+	local ply = vary(Color3.fromRGB(128, 104, 74), 0.12)
+	fpanel(F, u, v, w + 0.3, h + 0.3, 0.15, ply, M.WoodPlanks, 0)
+	for _, dv in ipairs({ -h * 0.28, h * 0.28 }) do
+		fpanel(F, u, v + dv, w + 0.5, 0.35, 0.12, darker(ply, 0.8), M.Wood, 0.15)
+	end
+	streak(F, u, v - h / 2 - 0.1, rand(1, 3), w * 0.6, darker(ply, 0.4), 0.6)
+end
+
+-- 鉄の非常階段（踊り場・手すり・斜めの階段・下のはしご）
+local function fireEscape(F: Face, u: number, w: number, levels: { number })
+	local iron = chance(0.5) and Color3.fromRGB(42, 40, 38) or Color3.fromRGB(78, 52, 38)
+	local mat = iron.R > 0.25 and M.CorrodedMetal or M.Metal
+	local depth = 3
+	for i, v in ipairs(levels) do
+		local fl = v - FLOOR / 2 + 0.6
+		fpanel(F, u, fl, w, 0.2, depth, iron, M.DiamondPlate, 0)
+		fpanel(F, u, fl + 3, w, 0.15, 0.15, iron, mat, depth - 0.1) -- 手すり
+		fpanel(F, u, fl + 1.5, w, 0.1, 0.1, iron, mat, depth - 0.1)
+		for _, s in ipairs({ -1, 1 }) do
+			fpanel(F, u + s * w / 2, fl + 1.5, 0.15, 3, depth, iron, mat, 0)
+		end
+		for k = 1, math.floor(w / 1.6) do
+			fpanel(F, u - w / 2 + k * 1.6, fl + 1.5, 0.08, 3, 0.08, iron, mat, depth - 0.1)
+		end
+		-- 下の階へ降りる斜めの階段
+		if i > 1 then
+			local len = math.sqrt(FLOOR * FLOOR + (w * 0.6) ^ 2)
+			local ang = math.atan2(FLOOR, w * 0.6) * (i % 2 == 0 and 1 or -1)
+			deco(
+				box(
+					F.parent,
+					Vector3.new(len, 0.25, 1.2),
+					fcf(F, u, fl - FLOOR / 2, depth * 0.5) * CFrame.Angles(0, 0, ang),
+					iron,
+					mat
+				)
+			)
+		end
+	end
+	-- 一番下は地面まで下ろせるはしご（上げてある）
+	local low = levels[1] - FLOOR / 2 + 0.6
+	fpanel(F, u + w / 2 - 0.8, low - 3, 0.12, 6, 0.12, iron, mat, depth - 0.3)
+	fpanel(F, u + w / 2 - 1.8, low - 3, 0.12, 6, 0.12, iron, mat, depth - 0.3)
+	for k = 0, 4 do
+		fpanel(F, u + w / 2 - 1.3, low - 5.5 + k * 1.2, 1.1, 0.1, 0.1, iron, mat, depth - 0.3)
+	end
+	-- 鉄から流れたさび
+	for _ = 1, rng:NextInteger(2, 4) do
+		streak(F, u + rand(-0.45, 0.45) * w, levels[#levels] - 3, rand(6, 16), rand(0.3, 0.9), C.rust, 0.62)
+	end
+end
+
+-- 壁から通りへ突き出した縦の看板（通りを歩く人に左右から読める）
+type BladeOpts = { dead: boolean?, brightness: number?, flicker: boolean?, edge: Color3?, depth: number? }
+local function bladeSign(F: Face, u: number, vBottom: number, h: number, text: string, bg, fg, opts: BladeOpts?)
+	local o: BladeOpts = opts or {}
+	local d = o.depth or 2.6
+	for _, dv in ipairs({ 0.6, h - 0.6 }) do
+		fpanel(F, u, vBottom + dv, 0.25, 0.25, 1.2, C.steel, M.Metal, 0)
+	end
+	lightbox(F.parent, Vector3.new(0.6, h, d), fcf(F, u, vBottom + h / 2, 1.2 + d / 2), text, bg, fg, {
+		faces = { Enum.NormalId.Right, Enum.NormalId.Left },
+		vertical = true,
+		dead = o.dead,
+		brightness = o.brightness or rand(0.7, 1.1),
+		flicker = o.flicker,
+		pad = 0.08,
+	})
+	if o.edge and not o.dead then
+		neon(F.parent, Vector3.new(0.7, h + 0.2, 0.16), fcf(F, u, vBottom + h / 2, 1.2 + d + 0.08), o.edge)
+		addGlow(F.o + F.u * u, F.out, o.edge, 1.8, 0.9)
+	elseif not o.dead then
+		addGlow(F.o + F.u * u, F.out, bg, 1.4, 0.45)
+	end
+end
+
+-- 店の入口のまわりの小さな看板（メニュー・営業中・階の案内）と歩道の置き看板
+local SMALL_PLATES = {
+	{ "営業中", Color3.fromRGB(240, 238, 228), Color3.fromRGB(170, 30, 30) },
+	{ "OPEN", Color3.fromRGB(24, 24, 28), Color3.fromRGB(240, 70, 70) },
+	{ "生ビール", Color3.fromRGB(245, 210, 70), Color3.fromRGB(30, 30, 30) },
+	{ "LUNCH ¥800", Color3.fromRGB(240, 236, 226), Color3.fromRGB(40, 40, 40) },
+	{ "2F →", Color3.fromRGB(30, 60, 140), Color3.fromRGB(245, 245, 245) },
+	{ "B1 BAR", Color3.fromRGB(20, 20, 24), Color3.fromRGB(230, 200, 120) },
+	{ "24H", Color3.fromRGB(200, 40, 40), Color3.fromRGB(250, 250, 250) },
+	{ "定食", Color3.fromRGB(236, 232, 218), Color3.fromRGB(30, 50, 110) },
+	{ "TAX FREE", Color3.fromRGB(240, 240, 240), Color3.fromRGB(200, 40, 40) },
+	{ "質", Color3.fromRGB(230, 226, 214), Color3.fromRGB(30, 30, 30) },
+}
+local function shopPlates(F: Face, u: number, n: number, vBase: number?)
+	for i = 1, n do
+		local t = pick(SMALL_PLATES)
+		lightbox(
+			F.parent,
+			Vector3.new(rand(1.4, 2.2), 0.9, 0.2),
+			fcf(F, u, (vBase or 2.4) + (i - 1) * 1.2, 0.12),
+			t[1],
+			t[2],
+			t[3],
+			{ brightness = rand(0.6, 1), dead = chance(0.2), pad = 0.08 }
+		)
+	end
+end
+local function standSign(F: Face, u: number)
+	local t = pick(SMALL_PLATES)
+	-- 歩道の高さ（0.5）に立てる
+	lightbox(F.parent, Vector3.new(0.4, 1.9, 1.3), fcf(F, u, 0.5 + 0.95, 1.4), t[1], t[2], t[3], {
+		faces = { Enum.NormalId.Right, Enum.NormalId.Left },
+		vertical = true,
+		brightness = rand(0.7, 1),
+		pad = 0.08,
+	})
+end
+
+-- 屋上の大きな英語の看板（鉄骨の足場の上。架空の名前だけ）
+local ROOF_SIGNS = {
+	{ "HOSHIZORA BEER", Color3.fromRGB(235, 60, 50) },
+	{ "KANRAKU BANK", Color3.fromRGB(235, 240, 255) },
+	{ "ROYAL TAXI", Color3.fromRGB(250, 205, 80) },
+	{ "GOLDEN CRANE WHISKY", Color3.fromRGB(245, 240, 230) },
+	{ "MIDNIGHT RADIO 1170", Color3.fromRGB(90, 140, 255) },
+	{ "SHINMACHI ELECTRIC", Color3.fromRGB(235, 240, 255) },
+	{ "HOTEL MOONLIGHT", Color3.fromRGB(255, 80, 140) },
+	{ "TSUBAKI CAMERA", Color3.fromRGB(235, 60, 50) },
+}
+local roofSignIndex = 0
+type RoofSignOpts = { dead: boolean?, flicker: boolean?, height: number?, twoSided: boolean? }
+local function roofSignAt(
+	parent: Instance,
+	base: Vector3,
+	out: Vector3,
+	sw: number,
+	text: string,
+	color: Color3,
+	o: RoofSignOpts?
+)
+	local opts: RoofSignOpts = o or {}
+	local sh = opts.height or (sw > 20 and 5.5 or 4.2)
+	local S = newFace(parent, base, out, sw, sh)
+	local iron = Color3.fromRGB(58, 54, 50)
+	local legH = 2.4
+	-- 足場（柱と斜めの補強）
+	local n = math.max(2, math.floor(sw / 6))
+	for i = 0, n do
+		local u = -sw / 2 + i * sw / n
+		fpanel(S, u, (legH + sh) / 2, 0.3, legH + sh, 0.3, iron, M.CorrodedMetal, -1.2)
+		if i < n then
+			local len = math.sqrt((sw / n) ^ 2 + legH * legH)
+			deco(
+				box(
+					parent,
+					Vector3.new(len, 0.2, 0.2),
+					fcf(S, u + sw / n / 2, legH / 2, -1.05) * CFrame.Angles(0, 0, math.atan2(legH, sw / n)),
+					iron,
+					M.CorrodedMetal
+				)
+			)
+		end
+	end
+	fpanel(S, 0, legH, sw + 0.4, 0.3, 1.6, iron, M.CorrodedMetal, -1.2)
+	-- 看板の板（夜は文字だけが光る）
+	local board = fpanel(S, 0, legH + sh / 2 + 0.2, sw, sh, 0.35, Color3.fromRGB(22, 22, 26), M.Metal, -0.6)
+	local faces = { Enum.NormalId.Front }
+	if opts.twoSided then
+		table.insert(faces, Enum.NormalId.Back)
+	end
+	for _, face in ipairs(faces) do
+		label(board, face, text, opts.dead and darker(color, 0.55) or color, {
+			lit = opts.dead,
+			brightness = opts.dead and 1 or rand(1.2, 2),
+			font = Enum.Font.GothamBlack,
+			pad = 0.07,
+			strokeT = opts.dead and 1 or 0.7,
+			pps = 18,
+		})
+	end
+	if opts.flicker then
+		board:SetAttribute("Flicker", true)
+	end
+	-- 上のふちの細い照明（明るさは看板ごとに違う）
+	if not opts.dead then
+		local strip = neon(parent, Vector3.new(sw, 0.12, 0.12), fcf(S, 0, legH + sh + 0.45, -0.3), lighter(color, 0.4))
+		strip.Transparency = rand(0.1, 0.5)
+	end
+	return board
+end
+local function nextRoofSign()
+	roofSignIndex = roofSignIndex % #ROOF_SIGNS + 1
+	return ROOF_SIGNS[roofSignIndex]
+end
+
+-- 木の給水塔（ニューヨークの古いビルのような）
+local function waterTower(parent: Instance, p: Vector3)
+	local legs = 5
+	local steel = Color3.fromRGB(52, 48, 44)
+	for _, d in ipairs({
+		Vector3.new(2.2, 0, 2.2),
+		Vector3.new(-2.2, 0, 2.2),
+		Vector3.new(2.2, 0, -2.2),
+		Vector3.new(-2.2, 0, -2.2),
+	}) do
+		deco(
+			box(
+				parent,
+				Vector3.new(0.35, legs, 0.35),
+				CFrame.new(p + d + Vector3.new(0, legs / 2, 0)),
+				steel,
+				M.CorrodedMetal
+			)
+		)
+	end
+	deco(
+		box(
+			parent,
+			Vector3.new(4.8, 0.3, 0.25),
+			CFrame.new(p + Vector3.new(0, legs * 0.55, 2.2)),
+			steel,
+			M.CorrodedMetal
+		)
+	)
+	deco(
+		box(
+			parent,
+			Vector3.new(0.25, 0.3, 4.8),
+			CFrame.new(p + Vector3.new(2.2, legs * 0.55, 0)),
+			steel,
+			M.CorrodedMetal
+		)
+	)
+	deco(box(parent, Vector3.new(6, 0.4, 6), CFrame.new(p + Vector3.new(0, legs + 0.2, 0)), steel, M.Metal))
+	local wood = vary(Color3.fromRGB(96, 74, 54), 0.12)
+	local tankH = 6.5
+	deco(
+		cylinder(
+			parent,
+			tankH,
+			6,
+			CFrame.new(p + Vector3.new(0, legs + 0.4 + tankH / 2, 0)) * UPRIGHT,
+			wood,
+			M.WoodPlanks
+		)
+	)
+	for _, y in ipairs({ 1.2, 3.2, 5.2 }) do
+		deco(cylinder(parent, 0.18, 6.15, CFrame.new(p + Vector3.new(0, legs + 0.4 + y, 0)) * UPRIGHT, steel, M.Metal))
+	end
+	-- とんがり屋根（だんだん細くなる円柱で）
+	local top = legs + 0.4 + tankH
+	for i, d in ipairs({ 6.3, 4.6, 3, 1.4 }) do
+		deco(
+			cylinder(
+				parent,
+				0.55,
+				d,
+				CFrame.new(p + Vector3.new(0, top + (i - 0.5) * 0.55, 0)) * UPRIGHT,
+				Color3.fromRGB(46, 44, 42),
+				M.Metal
+			)
+		)
+	end
+	deco(
+		box(
+			parent,
+			Vector3.new(0.12, tankH + legs, 0.12),
+			CFrame.new(p + Vector3.new(3.15, (tankH + legs) / 2 + 0.4, 0)),
+			steel,
+			M.Metal
+		)
+	) -- はしご
+end
+
+-- 屋上の換気口とダクト
+local function roofVents(parent: Instance, onRoof: (number, number, number) -> Vector3, n: number)
+	for _ = 1, n do
+		local p = onRoof(rand(-0.9, 0.9), rand(0.15, 0.9), 0)
+		if chance(0.5) then
+			deco(cylinder(parent, 1.6, 1, CFrame.new(p + Vector3.new(0, 0.8, 0)) * UPRIGHT, C.alu, M.Metal))
+			deco(
+				cylinder(
+					parent,
+					0.4,
+					1.8,
+					CFrame.new(p + Vector3.new(0, 1.8, 0)) * UPRIGHT,
+					darker(C.alu, 0.7),
+					M.Metal
+				)
+			)
+		else
+			deco(
+				box(
+					parent,
+					Vector3.new(2.4, 1.6, 2.4),
+					CFrame.new(p + Vector3.new(0, 0.8, 0)),
+					chance(0.5) and Color3.fromRGB(124, 100, 80) or C.alu,
+					chance(0.5) and M.CorrodedMetal or M.Metal
+				)
+			)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
 -- 夜の雰囲気（照明）
 --------------------------------------------------------------------------------
 local function setupLighting()
@@ -588,8 +923,9 @@ local function setupLighting()
 	end)
 	Lighting.ClockTime = 22
 	Lighting.Brightness = 1
-	Lighting.Ambient = Color3.fromRGB(34, 34, 42)
-	Lighting.OutdoorAmbient = Color3.fromRGB(64, 64, 76)
+	-- 暗い青みがかった灰色の夜（窓の暖かい光と、ネオンの赤・青・白が映える）
+	Lighting.Ambient = Color3.fromRGB(30, 32, 44)
+	Lighting.OutdoorAmbient = Color3.fromRGB(56, 62, 82)
 	Lighting.EnvironmentDiffuseScale = 0.5
 	Lighting.EnvironmentSpecularScale = 1
 	Lighting.GlobalShadows = true
@@ -598,8 +934,8 @@ local function setupLighting()
 	local atmo = Instance.new("Atmosphere")
 	atmo.Density = 0.27 -- 濃すぎると遠くの目印のビルが見えない
 	atmo.Offset = 0.08
-	atmo.Color = Color3.fromRGB(86, 84, 98)
-	atmo.Decay = Color3.fromRGB(50, 46, 64)
+	atmo.Color = Color3.fromRGB(70, 78, 98)
+	atmo.Decay = Color3.fromRGB(38, 44, 66)
 	atmo.Glare = 0
 	atmo.Haze = 1.4
 	atmo.Parent = Lighting
@@ -613,8 +949,8 @@ local function setupLighting()
 
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Contrast = 0.14
-	cc.Saturation = -0.04
-	cc.TintColor = Color3.fromRGB(255, 246, 236)
+	cc.Saturation = -0.06
+	cc.TintColor = Color3.fromRGB(248, 248, 255)
 	cc.Parent = Lighting
 end
 
@@ -629,6 +965,10 @@ type RoofOpts = {
 	billboard: boolean?,
 	beacon: boolean?,
 	old: boolean?,
+	tower: boolean?, -- 木の給水塔
+	vents: number?, -- 換気口
+	penthouse: boolean?, -- 階段室
+	sign: string?, -- 大きな英語の看板: "street" = 通りに向ける, "along" = 通りの先（北）から見える向き
 }
 local function rooftop(model: Instance, F: Face, depth: number, top: number, o: RoofOpts)
 	-- ふちの立ち上がり（パラペット）
@@ -658,7 +998,11 @@ local function rooftop(model: Instance, F: Face, depth: number, top: number, o: 
 	local function onRoof(uFrac: number, dFrac: number, y: number): Vector3
 		return F.o + F.u * (uFrac * (half - 3)) - F.out * (depth * dFrac) + Vector3.new(0, top + y, 0)
 	end
-	-- 給水タンク
+	-- 給水タンク（古いビルは木の給水塔のこともある）
+	if o.tank and o.old and not o.tower and chance(0.4) then
+		o.tank = false
+		o.tower = true
+	end
 	if o.tank then
 		local p = onRoof(rand(-0.8, 0.8), rand(0.4, 0.7), 0)
 		local tc = o.old and Color3.fromRGB(150, 145, 130) or Color3.fromRGB(190, 192, 188)
@@ -729,6 +1073,45 @@ local function rooftop(model: Instance, F: Face, depth: number, top: number, o: 
 	-- 航空障害灯
 	if o.beacon then
 		neon(model, Vector3.new(0.7, 0.7, 0.7), CFrame.new(onRoof(0.9, 0.5, 2)), Color3.fromRGB(230, 40, 35))
+	end
+	-- 階段室（屋上の小屋）: 屋根の線がでこぼこになる
+	if o.penthouse then
+		local p = onRoof(rand(-0.6, 0.6), rand(0.5, 0.75), 0)
+		local ph = rand(5, 8)
+		local hut = deco(
+			box(
+				model,
+				Vector3.new(rand(6, 9), ph, rand(6, 9)),
+				CFrame.new(p + Vector3.new(0, ph / 2, 0)),
+				o.cap,
+				M.Concrete
+			)
+		)
+		hut.CastShadow = true
+	end
+	if o.tower then
+		waterTower(model, onRoof(rand(-0.6, 0.6), rand(0.35, 0.7), 0))
+	end
+	roofVents(model, onRoof, o.vents or rng:NextInteger(0, 2))
+	if o.sign then
+		local info = nextRoofSign()
+		local dead = chance(0.2)
+		if o.sign == "along" and F.out.Z == 0 then
+			local sw = math.min(depth - 8, 22)
+			local base = Vector3.new(F.o.X - F.out.X * (sw / 2 + 4), top, F.o.Z + F.w / 2 - 2)
+			roofSignAt(
+				model,
+				base,
+				Vector3.zAxis,
+				sw,
+				info[1],
+				info[2],
+				{ twoSided = true, dead = dead, flicker = not dead and chance(0.2) }
+			)
+		else
+			local sw = math.min(F.w - 2, 24)
+			roofSignAt(model, F.o + Vector3.new(0, top, 0) - F.out * 3, F.out, sw, info[1], info[2], { dead = dead })
+		end
 	end
 end
 
@@ -845,7 +1228,30 @@ KINDS.zakkyo = {
 		-- テナントの縦看板
 		if ctx.floors >= 2 then
 			tenantSign(F, s * (F.w / 2 - 1.1), GROUND_FLOOR + 0.5, math.min(ctx.floors + 1, 6), 0.12)
+			-- 反対側にもう1本（看板の密度。明るさは看板ごとに違う）
+			if chance(0.5) then
+				local t = nextTenant()
+				local accent = chance(0.3) and pick(NEON_ACCENTS) or nil
+				bladeSign(
+					F,
+					-s * (F.w / 2 - 3.6),
+					GROUND_FLOOR + 1,
+					rand(7, 11),
+					(string.gsub(t[1], "\n", "")),
+					t[2],
+					t[3],
+					{
+						dead = t.vacant or chance(0.15),
+						edge = accent,
+						depth = 2,
+					}
+				)
+			end
 		end
+		if chance(0.45) then
+			standSign(F, sfU + rand(-0.3, 0.3) * sfW)
+		end
+		shopPlates(F, doorU + s * 2.0, rng:NextInteger(0, 2), 6)
 		pipe(F, -s * (F.w / 2 - 0.5), 0.3, ctx.height - 0.6, 0.45, Color3.fromRGB(120, 118, 112), M.Metal)
 		roofStreaks(F, ctx.height, wall, rng:NextInteger(2, 4), 10)
 		if chance(0.5) then
@@ -857,6 +1263,7 @@ KINDS.zakkyo = {
 			units = rng:NextInteger(0, 2),
 			antenna = chance(0.5),
 			billboard = chance(0.3),
+			sign = chance(0.2) and "along" or nil,
 			old = true,
 		})
 	end,
@@ -1213,15 +1620,264 @@ KINDS.office = {
 	end,
 }
 
+-- 古いアメリカのレンガのビル（20世紀はじめの商業ビル）:
+--   石のまぐさと窓台、上の飾り軒（コーニス）、鉄の非常階段、木の給水塔、壁の消えかけた広告
+local BRICK_SHOPS = {
+	{ "DINER 新町", "DINER" },
+	{ "TAILOR 小松", "TAILOR" },
+	{ "RECORDS 夜鷹", "RECORDS" },
+	{ "質 PAWN 大黒", "PAWN" },
+	{ "HOTEL 白鳥", "HOTEL" },
+	{ "BILLIARDS 玉", "POOL" },
+	{ "LIQUOR 酒の丸", "LIQUOR" },
+	{ "CAFE 灯台", "CAFE" },
+	{ "BARBER 理容", "BARBER" },
+	{ "JAZZ BAR 青", "JAZZ" },
+}
+local brickIndex = 0
+KINDS.brick = {
+	h = { 30, 46 },
+	walls = {
+		{ M.Brick, Color3.fromRGB(122, 62, 48) },
+		{ M.Brick, Color3.fromRGB(104, 58, 46) },
+		{ M.Brick, Color3.fromRGB(138, 82, 60) },
+		{ M.Brick, Color3.fromRGB(92, 66, 56) },
+	},
+	build = function(ctx: BuildCtx)
+		local F, wall = ctx.F, ctx.wall
+		local stone = vary(Color3.fromRGB(164, 154, 136), 0.08)
+		local iron = pick({ Color3.fromRGB(34, 46, 40), Color3.fromRGB(30, 30, 34), Color3.fromRGB(70, 34, 30) })
+		brickIndex = brickIndex % #BRICK_SHOPS + 1
+		local shop = BRICK_SHOPS[brickIndex]
+		local decline = F.o.Z < -150 -- 奥ほどさびれている
+		-- 1階: 鉄の柱の店先と石の柱
+		for _, s in ipairs({ -1, 1 }) do
+			fpanel(F, s * (F.w / 2 - 0.7), GROUND_FLOOR / 2, 1.4, GROUND_FLOOR, 0.4, stone, M.Concrete, 0)
+		end
+		local sfW = F.w - 6
+		if decline and chance(0.35) then
+			boardedWindow(F, 0, 4, sfW, 6.6)
+		else
+			storefront(F, -1, sfW - 2, 7, pick(LIT_WARM):Lerp(Color3.new(1, 0.9, 0.75), 0.3), iron, true)
+			shopPlates(F, F.w / 2 - 2.2, rng:NextInteger(1, 3))
+			if chance(0.5) then
+				standSign(F, F.w / 2 - 3.4)
+			end
+		end
+		fpanel(F, 0, GROUND_FLOOR - 0.6, F.w, 1, 0.5, stone, M.Concrete, 0) -- 石の帯
+		-- 店の名前（色あせた鉄の看板。点いているものもある）
+		lightbox(
+			ctx.model,
+			Vector3.new(sfW, 1.6, 0.4),
+			fcf(F, 0, 8.4, 0.5),
+			shop[1],
+			pick({ Color3.fromRGB(28, 30, 34), Color3.fromRGB(236, 230, 214), Color3.fromRGB(120, 30, 30) }),
+			pick({ Color3.fromRGB(240, 220, 160), Color3.fromRGB(200, 50, 40), Color3.fromRGB(245, 245, 240) }),
+			{ brightness = rand(0.55, 1), dead = chance(0.3) }
+		)
+		-- 上の階: 縦長の窓がくり返し並ぶ
+		local cols = windowColumns(F.w - 2, 3, 5)
+		local st: WindowStyle = { frame = darker(stone, 0.6), lit = 0.32, weather = 0.8, wall = wall }
+		for _, v in ipairs(floorCenters(ctx)) do
+			for _, u in ipairs(cols) do
+				if chance(decline and 0.18 or 0.06) then
+					boardedWindow(F, u, v, 3, 4.8)
+				else
+					window(F, u, v, 3, 4.8, st)
+				end
+				fpanel(F, u, v + 2.8, 3.9, 0.7, 0.3, stone, M.Concrete, 0) -- まぐさ
+				fpanel(F, u, v - 2.7, 3.8, 0.35, 0.5, stone, M.Concrete, 0) -- 窓台
+			end
+		end
+		-- 飾り軒（コーニス）
+		local top = ctx.height
+		fpanel(F, 0, top - 0.7, F.w + 0.6, 1.4, 1.1, darker(stone, 0.75), M.Concrete, 0)
+		fpanel(F, 0, top - 1.8, F.w, 0.5, 0.6, darker(stone, 0.85), M.Concrete, 0)
+		-- 非常階段
+		if ctx.floors >= 2 and chance(0.65) then
+			local levels = floorCenters(ctx)
+			local fw = math.min(F.w * 0.5, 10)
+			fireEscape(F, (F.w / 2 - fw / 2 - 1.6) * (chance(0.5) and 1 or -1), fw, levels)
+		end
+		-- 縦の突き出し看板（英語を縦に）
+		if ctx.floors >= 2 then
+			local accent = pick(NEON_ACCENTS)
+			bladeSign(
+				F,
+				-(F.w / 2 - 1.8),
+				GROUND_FLOOR + 1,
+				math.min(ctx.floors * FLOOR - 2, 14),
+				shop[2],
+				C.signBg,
+				accent,
+				{
+					edge = chance(0.5) and accent or nil,
+					dead = chance(0.2),
+					flicker = chance(0.15),
+				}
+			)
+		end
+		roofStreaks(F, top - 2, wall, rng:NextInteger(3, 6), 14)
+		cracks(F, rng:NextInteger(1, 3), darker(wall, 0.6), GROUND_FLOOR, top - 2)
+		grime(F, 3.4, 1)
+		pipe(F, F.w / 2 - 0.3, 0.3, top - 0.5, 0.4, Color3.fromRGB(96, 70, 56), M.CorrodedMetal)
+		local signChoice = chance(0.5) and (chance(0.5) and "street" or "along") or nil
+		rooftop(ctx.model, F, ctx.depth, top, {
+			cap = darker(stone, 0.75),
+			tower = chance(0.75),
+			vents = rng:NextInteger(1, 3),
+			antenna = chance(0.4),
+			penthouse = chance(0.5),
+			sign = signChoice,
+			old = true,
+		})
+	end,
+}
+
+-- 古い工場・倉庫（いまは飲み屋やライブハウスが入っている）:
+--   鉄枠の大きな窓、荷物の搬入口、外の配管、ペンキで書いた会社名
+local INDUSTRIAL_NAMES = {
+	"KANRAKU 運送 TRANSPORT",
+	"新町製作所 SHINMACHI WORKS",
+	"東和倉庫 TOWA STORAGE",
+	"大和印刷 PRINTING",
+	"丸三製氷 ICE CO.",
+}
+local industrialIndex = 0
+KINDS.industrial = {
+	h = { 22, 34 },
+	walls = {
+		{ M.Concrete, Color3.fromRGB(118, 114, 106) },
+		{ M.Metal, Color3.fromRGB(78, 88, 84) },
+		{ M.Brick, Color3.fromRGB(88, 60, 50) },
+		{ M.CorrodedMetal, Color3.fromRGB(96, 90, 82) },
+	},
+	build = function(ctx: BuildCtx)
+		local F, wall = ctx.F, ctx.wall
+		industrialIndex = industrialIndex % #INDUSTRIAL_NAMES + 1
+		local s = chance(0.5) and 1 or -1
+		-- 搬入口（下りたシャッター）と作業灯
+		local dw = math.min(10, F.w * 0.45)
+		shutter(F, s * (F.w / 2 - dw / 2 - 1), dw, 8, vary(Color3.fromRGB(120, 112, 96), 0.1))
+		local cage = fpanel(F, s * (F.w / 2 - dw / 2 - 1), 9.5, 0.7, 0.7, 0.6, Color3.fromRGB(255, 214, 150), M.Neon, 0)
+		light(cage, 12, 0.7, Color3.fromRGB(255, 205, 140))
+		-- 反対側: 中に入った店（ライブハウス・バー）か、閉めたまま
+		local ow = F.w - dw - 4
+		local ou = -s * (F.w / 2 - 1 - ow / 2)
+		if chance(0.6) then
+			storefront(F, ou, ow, 6.4, Color3.fromRGB(150, 70, 60), C.steel, true)
+			local accent = pick(NEON_ACCENTS)
+			local sb = fpanel(F, ou, 8.2, ow, 1.8, 0.4, C.signBg, M.Metal, 0)
+			label(
+				sb,
+				Enum.NormalId.Front,
+				pick({ "LIVE HOUSE 鉄", "WAREHOUSE 9", "BAR 倉庫", "CLUB FOUNDRY" }),
+				accent,
+				{
+					brightness = rand(1.2, 2),
+					strokeT = 0.7,
+				}
+			)
+			addGlow(F.o + F.u * ou, F.out, accent, ow * 0.6, 0.9)
+			shopPlates(F, ou + ow / 2 + 0.2, 1)
+		else
+			boardedWindow(F, ou, 4.2, ow, 5.6)
+		end
+		-- 鉄枠の大きな窓（割れたガラス・板でふさいだ所もある）
+		local ww = 6
+		local cols = windowColumns(F.w - 2, ww, 4)
+		local frame = Color3.fromRGB(46, 50, 50)
+		for _, v in ipairs(floorCenters(ctx)) do
+			for _, u in ipairs(cols) do
+				if chance(0.12) then
+					boardedWindow(F, u, v, ww, 4.6)
+				else
+					local lit = chance(0.25)
+					local g = fpanel(
+						F,
+						u,
+						v,
+						ww,
+						4.6,
+						0.12,
+						lit and pick(LIT_WARM) or C.darkGlass,
+						lit and M.Neon or M.Glass,
+						0
+					)
+					if not lit then
+						g.Reflectance = 0.18
+					end
+					fpanel(F, u, v, ww + 0.4, 4.9, 0.1, frame, M.Metal, -0.02)
+					for k = -1, 1 do
+						fpanel(F, u + k * ww / 4, v, 0.12, 4.6, 0.14, frame, M.Metal, 0.1)
+					end
+					for k = -1, 1, 2 do
+						fpanel(F, u, v + k * 1.15, ww, 0.12, 0.14, frame, M.Metal, 0.1)
+					end
+					if chance(0.25) then -- 割れたガラス
+						fpanel(
+							F,
+							u + rand(-2, 2),
+							v + rand(-1.2, 1.2),
+							1.4,
+							1.1,
+							0.05,
+							Color3.fromRGB(8, 8, 10),
+							M.SmoothPlastic,
+							0.16
+						)
+					end
+				end
+				fpanel(F, u, v - 2.6, ww + 0.6, 0.3, 0.4, darker(wall, 0.8), M.Concrete, 0)
+			end
+		end
+		-- ペンキの会社名（消えかけ）
+		ghostSign(
+			F,
+			0,
+			ctx.height - 2.2,
+			F.w - 3,
+			2.6,
+			INDUSTRIAL_NAMES[industrialIndex],
+			Color3.fromRGB(210, 204, 186),
+			Color3.fromRGB(110, 40, 34)
+		)
+		-- 外の配管とダクト
+		pipe(F, -s * (F.w / 2 - 0.6), 0.3, ctx.height - 0.4, 0.7, C.rust, M.CorrodedMetal)
+		pipe(F, -s * (F.w / 2 - 1.6), 0.3, ctx.height - 0.4, 0.4, Color3.fromRGB(120, 118, 110), M.Metal)
+		fpanel(F, 0, GROUND_FLOOR + 0.4, F.w * 0.7, 1, 0.9, Color3.fromRGB(130, 128, 120), M.Metal, 0)
+		roofStreaks(F, ctx.height, wall, rng:NextInteger(4, 7), 14)
+		grime(F, 4, 1)
+		cracks(F, rng:NextInteger(2, 4), darker(wall, 0.6), 2, ctx.height - 1)
+		rooftop(ctx.model, F, ctx.depth, ctx.height, {
+			cap = darker(wall, 0.85),
+			tower = chance(0.5),
+			vents = rng:NextInteger(2, 4),
+			units = rng:NextInteger(0, 1),
+			sign = chance(0.4) and "street" or nil,
+			old = true,
+		})
+	end,
+}
+
 -- 場所ごとに多い種類を変える（ゲートの近くは娯楽、奥の金星街は古い飲み屋）
 local function chooseKind(z: number, prev: string?): string
 	local weights
 	if z > -60 then
-		weights = { fun = 1.8, zakkyo = 3.5, hotel = 1.2, office = 1, oldshop = 1.3 }
+		weights = { fun = 1.6, zakkyo = 3.2, hotel = 1.1, office = 1, oldshop = 1, brick = 1.4 }
 	elseif z > -170 then
-		weights = { zakkyo = 3, oldshop = 2, apartment = 1.5, hotel = 1.5, office = 1, fun = 1 }
+		weights = {
+			zakkyo = 2.6,
+			oldshop = 1.6,
+			apartment = 1.2,
+			hotel = 1,
+			office = 1,
+			fun = 1,
+			brick = 2.2,
+			industrial = 1.2,
+		}
 	else
-		weights = { oldshop = 3, zakkyo = 3.5, fun = 2, apartment = 1.5 }
+		weights = { oldshop = 2, zakkyo = 3, fun = 1.5, apartment = 1.2, brick = 2.4, industrial = 1.6 }
 	end
 	local total = 0
 	for k, w in pairs(weights) do
@@ -1300,19 +1956,57 @@ end
 --------------------------------------------------------------------------------
 -- 通りの建物
 --------------------------------------------------------------------------------
--- side: -1 = 西側（正面は +X 向き）, 1 = 東側（正面は -X 向き）
--- exposed: { north = "side" | "alley", south = ... } 隣に建物がなくて見えている横の面
-local function buildBuilding(side, zA, zB, opts)
-	opts = opts or {}
-	local width = zA - zB
-	local cz = (zA + zB) / 2
-	local frontX = side * FRONT
-	local backX = side == -1 and WEST_BACK or EAST_BACK
-	local depth = math.abs(backX - frontX)
-	local cx = (frontX + backX) / 2
-	local kind = opts.kind or chooseKind(cz, opts.prev)
+-- 隣より高いビルの、上にはみ出して見えている横の壁（古い広告がペンキで描いてあることが多い）
+local GHOST_ADS = {
+	{ "HOSHIZORA BEER\nICE COLD", Color3.fromRGB(214, 206, 184), Color3.fromRGB(150, 40, 34) },
+	{ "SHINMACHI\nSAVINGS BANK", Color3.fromRGB(206, 204, 192), Color3.fromRGB(34, 56, 110) },
+	{ "ROYAL TAXI\n24 HOURS", Color3.fromRGB(220, 196, 96), Color3.fromRGB(30, 30, 30) },
+	{ "GOLDEN CRANE\nWHISKY", Color3.fromRGB(40, 36, 34), Color3.fromRGB(214, 190, 130) },
+	{ "質 大黒屋\nPAWN & LOANS", Color3.fromRGB(214, 210, 196), Color3.fromRGB(30, 30, 30) },
+	{ "KAGURA PIANOS", Color3.fromRGB(196, 186, 160), Color3.fromRGB(70, 40, 30) },
+	{ "新町湯\nBATH HOUSE", Color3.fromRGB(200, 214, 210), Color3.fromRGB(30, 80, 90) },
+	{ "TSUBAKI CAMERA\nフィルム・現像", Color3.fromRGB(210, 204, 186), Color3.fromRGB(150, 30, 40) },
+}
+local ghostIndex = 0
+local function upperSide(F: Face, v0: number, v1: number, wall: Color3, kind: string, toStreet: Vector3)
+	local hgt = v1 - v0
+	roofStreaks(F, v1, wall, math.max(2, math.floor(F.w / 10)), math.min(12, hgt))
+	cracks(F, rng:NextInteger(1, 3), darker(wall, 0.6), v0 + 1, v1 - 1)
+	-- 通り側の端の位置
+	local uFront = toStreet:Dot(F.u) * (F.w / 2)
+	local edge = uFront > 0 and 1 or -1
+	if hgt >= 9 and (kind == "brick" or kind == "industrial" or chance(0.45)) then
+		ghostIndex = ghostIndex % #GHOST_ADS + 1
+		local ad = GHOST_ADS[ghostIndex]
+		local sw = math.min(F.w - 8, 26)
+		local sh = math.min(hgt - 3, sw * 0.42)
+		ghostSign(F, uFront - edge * (sw / 2 + 2.5), v0 + 1 + (hgt - 1) / 2, sw, sh, ad[1], ad[2], ad[3])
+	elseif hgt >= 6 then
+		-- 小さな窓とさびた配管
+		for i = 1, rng:NextInteger(1, 3) do
+			window(
+				F,
+				uFront - edge * (3 + i * 5),
+				v1 - 3.5,
+				2,
+				2.4,
+				{ frame = C.alu, lit = 0.2, weather = 0.9, wall = wall }
+			)
+		end
+		pipe(F, uFront - edge * rand(10, 20), v0, v1 - 0.4, 0.4, C.rust, M.CorrodedMetal)
+	end
+end
+
+-- 建物を1棟建てる
+--   front = 正面の真ん中（地面）, out = 正面が向く方向
+--   exposed = { { dir = 外向きの方向, kind = "side" | "alley" } } 隣に建物がなくて見えている横の面
+type Exposed = { dir: Vector3, kind: string }
+type BuildOpts = { kind: string?, prev: string?, height: number?, exposed: { Exposed }? }
+local function buildAt(front: Vector3, out: Vector3, width: number, depth: number, opts: BuildOpts?)
+	local o: BuildOpts = opts or {}
+	local kind = o.kind or chooseKind(front.Z, o.prev)
 	local spec = KINDS[kind]
-	local height = opts.height or rng:NextInteger(spec.h[1], spec.h[2])
+	local height = o.height or rng:NextInteger(spec.h[1], spec.h[2])
 	local wallDef = pick(spec.walls)
 	local wall = vary(wallDef[2], 0.06)
 
@@ -1320,9 +2014,15 @@ local function buildBuilding(side, zA, zB, opts)
 	model.Name = "Building"
 	model:SetAttribute("Kind", kind)
 	model.Parent = map
-	box(model, Vector3.new(depth, height, width), CFrame.new(cx, height / 2, cz), wall, wallDef[1])
-
-	local F = newFace(model, Vector3.new(frontX, 0, cz), Vector3.new(-side, 0, 0), width, height)
+	local F = newFace(model, front, out, width, height)
+	local center = front - out * (depth / 2)
+	box(
+		model,
+		Vector3.new(width, height, depth),
+		CFrame.fromMatrix(center + Vector3.new(0, height / 2, 0), F.u, Vector3.yAxis),
+		wall,
+		wallDef[1]
+	)
 	local ctx: BuildCtx = {
 		model = model,
 		F = F,
@@ -1332,40 +2032,60 @@ local function buildBuilding(side, zA, zB, opts)
 		floors = math.max(0, math.floor((height - GROUND_FLOOR - 1) / FLOOR)),
 	}
 	spec.build(ctx)
-
-	local exposed = opts.exposed or {}
-	for dirName, kindName in pairs(exposed) do
-		local dir = dirName == "north" and 1 or -1
-		local zf = dir == 1 and zA or zB
-		local SF = newFace(model, Vector3.new(cx, 0, zf), Vector3.new(0, 0, dir), depth, height)
-		sideWall(SF, height, wall, kindName == "alley")
+	for _, e in ipairs(o.exposed or {}) do
+		local SF = newFace(model, center + e.dir * (width / 2), e.dir, depth, height)
+		sideWall(SF, height, wall, e.kind == "alley")
 	end
-	return model, kind
+	return { model = model, kind = kind, height = height, wall = wall }
 end
 
-local function buildRow(side, zStart, zEnd, northExposed: string?, southExposed: string?, firstKind: string?)
-	local z = zStart
+-- 建物を一列に並べる（幅も高さもばらばら。隣より高いビルの横の壁も作る）
+type LineOpts = { firstExposed: string?, lastExposed: string?, firstKind: string?, minW: number?, maxW: number? }
+local function buildLine(start: Vector3, along: Vector3, length: number, out: Vector3, depth: number, opts: LineOpts?)
+	local o: LineOpts = opts or {}
+	local t = 0
 	local prev
-	local first = true
-	while z > zEnd + 0.5 do
-		local w = rng:NextInteger(14, 24)
-		if z - w < zEnd + 8 then
-			w = z - zEnd
+	while t < length - 0.5 do
+		local w = rng:NextInteger(o.minW or 14, o.maxW or 24)
+		if t + w > length - 8 then
+			w = length - t
 		end
-		local last = z - w <= zEnd + 0.5
+		local first = t == 0
+		local last = t + w >= length - 0.5
 		local exposed = {}
-		if first and northExposed then
-			exposed.north = northExposed
+		if first and o.firstExposed then
+			table.insert(exposed, { dir = -along, kind = o.firstExposed })
 		end
-		if last and southExposed then
-			exposed.south = southExposed
+		if last and o.lastExposed then
+			table.insert(exposed, { dir = along, kind = o.lastExposed })
 		end
-		local _, kind =
-			buildBuilding(side, z, z - w, { prev = prev, exposed = exposed, kind = first and firstKind or nil })
-		prev = kind
-		first = false
-		z -= w
+		local cur = buildAt(start + along * (t + w / 2), out, w, depth, {
+			prev = prev and prev.kind,
+			exposed = exposed,
+			kind = first and o.firstKind or nil,
+		})
+		if prev and math.abs(cur.height - prev.height) > 6 then
+			local taller = cur.height > prev.height and cur or prev
+			local dir = taller == cur and -along or along
+			local SF = newFace(taller.model, start + along * t - out * (depth / 2), dir, depth, taller.height)
+			upperSide(SF, math.min(cur.height, prev.height), taller.height, taller.wall, taller.kind, out)
+		end
+		prev = cur
+		t += w
 	end
+end
+
+-- 大通りの両側: side = -1 は西側（正面は +X 向き）, 1 は東側（正面は -X 向き）
+local function buildRow(side, zStart, zEnd, northExposed: string?, southExposed: string?, firstKind: string?)
+	local backX = side == -1 and WEST_BACK or EAST_BACK
+	buildLine(
+		Vector3.new(side * FRONT, 0, zStart),
+		Vector3.new(0, 0, -1),
+		zStart - zEnd,
+		Vector3.new(-side, 0, 0),
+		math.abs(backX - side * FRONT),
+		{ firstExposed = northExposed, lastExposed = southExposed, firstKind = firstKind }
+	)
 end
 
 --------------------------------------------------------------------------------
@@ -1795,31 +2515,39 @@ local function buildLandmarks()
 end
 
 --------------------------------------------------------------------------------
--- 金星街（通りの突き当たり）: 小さなバーが並ぶ古い飲み屋街
+-- 金星街: 広場の西側の、小さなバーが並ぶ古い2階建ての飲み屋の長屋
 --------------------------------------------------------------------------------
 local BARS = { "BAR 灯", "スナック 蘭", "酒場 夜鷹", "BAR 黒猫", "のみや 千鳥" }
-local function buildKinseigai()
+local function buildKinseigai(frontX: number, zN: number, zS: number)
 	local wall = Color3.fromRGB(92, 80, 70)
-	local F = newFace(map, Vector3.new(0, 0, SOUTH_END), Vector3.new(0, 0, 1), 36, 30)
+	local m = Instance.new("Model")
+	m.Name = "Kinseigai"
+	m.Parent = map
+	local depth = frontX - WEST_BACK
+	local len = zN - zS
+	local H = 24
+	box(m, Vector3.new(depth, H, len), CFrame.new((frontX + WEST_BACK) / 2, H / 2, (zN + zS) / 2), wall, M.Concrete)
+	local F = newFace(m, Vector3.new(frontX, 0, (zN + zS) / 2), Vector3.new(1, 0, 0), len, H)
 	grime(F, 3.5, 1)
-	roofStreaks(F, 30, wall, 8, 12)
-	cracks(F, 5, darker(wall, 0.6), 2, 28)
-	for i, u in ipairs({ -14, -7, 0, 7, 14 }) do
+	roofStreaks(F, H, wall, 7, 12)
+	cracks(F, 5, darker(wall, 0.6), 2, H - 2)
+	local step = (len - 4) / #BARS
+	for i = 1, #BARS do
+		local u = -len / 2 + 2 + (i - 0.5) * step
 		local wood = vary(Color3.fromRGB(66, 44, 30), 0.12)
 		fpanel(F, u, 3.4, 2.8, 6.8, 0.25, wood, M.WoodPlanks, 0)
 		fpanel(F, u + 0.9, 3.4, 0.5, 1.6, 0.1, Color3.fromRGB(150, 120, 80), M.Neon, 0.25) -- 小窓の明かり
-		local name = BARS[i]
 		lightbox(
-			map,
+			m,
 			Vector3.new(3.2, 1.3, 0.35),
 			fcf(F, u, 7.6, 0.2),
-			name,
+			BARS[i],
 			pick({ Color3.fromRGB(240, 232, 210), Color3.fromRGB(30, 26, 30), Color3.fromRGB(170, 40, 50) }),
 			pick({ Color3.fromRGB(160, 30, 40), Color3.fromRGB(240, 200, 120) }),
-			{ brightness = 0.9, flicker = i == 4 }
+			{ brightness = rand(0.6, 1), flicker = i == 4 }
 		)
 		if i % 2 == 1 then
-			local lan = deco(cylinder(map, 1.3, 1.05, fcf(F, u - 1.9, 6.4, 0.7) * UPRIGHT, C.lantern, M.Neon))
+			local lan = deco(cylinder(m, 1.3, 1.05, fcf(F, u - 1.9, 6.4, 0.7) * UPRIGHT, C.lantern, M.Neon))
 			if i ~= 3 then
 				light(lan, 12, 0.9, Color3.fromRGB(255, 130, 90))
 			end
@@ -1829,14 +2557,16 @@ local function buildKinseigai()
 		addGlow(F.o + F.u * u, F.out, Color3.fromRGB(200, 110, 70), 2.4, 0.7)
 	end
 	-- 「金星街」の看板（ここだけネオンで縁取り）
-	local kin = deco(box(map, Vector3.new(4, 16, 0.6), fcf(F, 6, 19, 0.5), C.signBg))
+	local ku = len / 2 - 2.6
+	local kin = deco(box(m, Vector3.new(3.4, 12, 0.6), fcf(F, ku, 16, 0.5), C.signBg))
 	label(kin, Enum.NormalId.Front, "金星街", Color3.fromRGB(255, 212, 90), { vertical = true, brightness = 2.2 })
-	neonFrame(F, 6, 19, 4, 16, Color3.fromRGB(255, 190, 70), 0.6)
-	addGlow(F.o + F.u * 6, F.out, Color3.fromRGB(255, 190, 70), 3, 1.2)
+	neonFrame(F, ku, 16, 3.4, 12, Color3.fromRGB(255, 190, 70), 0.6)
+	addGlow(F.o + F.u * ku, F.out, Color3.fromRGB(255, 190, 70), 3, 1.2)
 	-- 電線
-	for _, y in ipairs({ 17, 18.2 }) do
-		fpanel(F, 0, y, 36, 0.08, 0.08, C.ink, M.SmoothPlastic, 2.5)
+	for _, y in ipairs({ 18.5, 19.4 }) do
+		fpanel(F, 0, y, len, 0.08, 0.08, C.ink, M.SmoothPlastic, 2.5)
 	end
+	rooftop(m, F, depth, H, { cap = darker(wall, 0.85), tank = true, units = 2, vents = 2, old = true })
 end
 
 --------------------------------------------------------------------------------
@@ -1947,9 +2677,9 @@ end
 local function groundY(x: number, z: number): number
 	if z > 0 then
 		return 0.22
-	elseif math.abs(x) >= 10 and math.abs(x) <= 18 then
+	elseif math.abs(x) >= ROAD and math.abs(x) <= FRONT then
 		return 0.52
-	elseif x > 18 and z < ALLEY_Z + ALLEY_HALF and z > ALLEY_Z - ALLEY_HALF then
+	elseif x > FRONT and z < ALLEY_Z + ALLEY_HALF and z > ALLEY_Z - ALLEY_HALF then
 		return 0.32
 	end
 	return 0.03
@@ -1976,13 +2706,13 @@ end
 local function buildStreetDressing()
 	-- 縁石と排水のふた
 	for _, sx in ipairs({ -1, 1 }) do
-		deco(box(map, Vector3.new(0.5, 0.58, 220), CFrame.new(sx * 10.25, 0.29, -110), C.curb, M.Concrete))
+		deco(box(map, Vector3.new(0.5, 0.58, 220), CFrame.new(sx * (ROAD + 0.25), 0.29, -110), C.curb, M.Concrete))
 		for z = -6, SOUTH_END + 4, -16 do
 			deco(
 				box(
 					map,
 					Vector3.new(0.9, 0.06, 1.8),
-					CFrame.new(sx * 9.4, 0.03, z),
+					CFrame.new(sx * (ROAD - 0.6), 0.03, z),
 					Color3.fromRGB(40, 40, 42),
 					M.DiamondPlate
 				)
@@ -1993,7 +2723,7 @@ local function buildStreetDressing()
 			box(
 				map,
 				Vector3.new(0.7, 0.04, 212),
-				CFrame.new(sx * 12.6, 0.52, -112),
+				CFrame.new(sx * (FRONT - 1.6), 0.52, -112),
 				Color3.fromRGB(196, 168, 62),
 				M.Plastic
 			)
@@ -2001,7 +2731,7 @@ local function buildStreetDressing()
 		tb.Transparency = 0.12
 	end
 	-- マンホール
-	for _, p in ipairs({ { -4, -26 }, { 4, -70 }, { -3, -118 }, { 5, -160 }, { -4, -196 } }) do
+	for _, p in ipairs({ { -3, -26 }, { 3, -70 }, { -2.5, -118 }, { 3.5, -160 }, { -3, -196 } }) do
 		deco(
 			cylinder(map, 0.06, 2.4, CFrame.new(p[1], 0.03, p[2]) * UPRIGHT, Color3.fromRGB(64, 62, 58), M.DiamondPlate)
 		)
@@ -2010,7 +2740,6 @@ local function buildStreetDressing()
 	vendingMachine(Vector3.new(FRONT, 0.5, -64), Vector3.new(-1, 0, 0))
 	vendingMachine(Vector3.new(-FRONT, 0.5, -114), Vector3.new(1, 0, 0))
 	vendingMachine(Vector3.new(40, 0.3, ALLEY_Z + ALLEY_HALF), Vector3.new(0, 0, -1))
-	vendingMachine(Vector3.new(-14, 0, SOUTH_END), Vector3.new(0, 0, 1))
 	-- 水たまり（雨上がり）
 	local function puddle(x: number, z: number, sx: number, sz: number)
 		local p = deco(
@@ -2027,11 +2756,11 @@ local function buildStreetDressing()
 		p.Name = "Puddle"
 	end
 	for _ = 1, 16 do
-		puddle(rand(-8.5, 8.5), rand(SOUTH_END + 6, -8), rand(1.5, 4.5), rand(1.5, 5))
+		puddle(rand(-ROAD + 1, ROAD - 1), rand(SOUTH_END + 6, -8), rand(1.5, 4.5), rand(1.5, 5))
 	end
 	for _ = 1, 8 do
 		local sx = chance(0.5) and 1 or -1
-		puddle(sx * rand(11, 16.5), rand(SOUTH_END + 6, -8), rand(1.5, 3.5), rand(2, 5))
+		puddle(sx * rand(ROAD + 1.5, FRONT - 1), rand(SOUTH_END + 6, -8), rand(1.5, 3.5), rand(2, 5))
 	end
 	for _ = 1, 4 do
 		puddle(rand(24, 84), rand(ALLEY_Z - 4, ALLEY_Z + 4), rand(1.5, 4), rand(1.5, 3))
@@ -2051,6 +2780,386 @@ local function buildStreetDressing()
 		end
 	end
 	table.clear(glowSpots)
+end
+
+--------------------------------------------------------------------------------
+-- 大通りの電柱と電線（通りの上に線が重なって見える）と道路標識
+--------------------------------------------------------------------------------
+local function roadSign(pos: Vector3, out: Vector3, kind: string)
+	local cf = CFrame.lookAt(pos, pos + out) * CFrame.Angles(0, math.pi / 2, 0) -- 円柱の軸を out の向きに
+	if kind == "noParking" then
+		deco(cylinder(map, 0.1, 2.2, cf, Color3.fromRGB(190, 40, 40), M.Metal))
+		deco(cylinder(map, 0.14, 1.7, cf, Color3.fromRGB(40, 80, 170), M.Metal))
+		deco(
+			box(
+				map,
+				Vector3.new(0.16, 0.24, 1.9),
+				CFrame.lookAt(pos, pos + out) * CFrame.Angles(0, 0, math.pi / 4),
+				Color3.fromRGB(190, 40, 40),
+				M.Metal
+			)
+		)
+	else
+		deco(cylinder(map, 0.1, 2.2, cf, Color3.fromRGB(190, 40, 40), M.Metal))
+		local face = deco(cylinder(map, 0.14, 1.75, cf, Color3.fromRGB(230, 230, 226), M.Metal))
+		local plate = deco(box(map, Vector3.new(1.2, 1.2, 0.05), CFrame.lookAt(pos + out * 0.1, pos + out * 2), C.ink))
+		plate.Transparency = 1
+		label(
+			plate,
+			Enum.NormalId.Front,
+			"30",
+			Color3.fromRGB(40, 70, 160),
+			{ lit = true, strokeT = 1, font = Enum.Font.GothamBold }
+		)
+		face.Name = "SpeedSign"
+	end
+end
+
+local function utilityPole(base: Vector3, sx: number, opts: { transformer: boolean?, sign: string?, road: string? })
+	local col = Color3.fromRGB(150, 148, 140)
+	local pole = cylinder(map, 20, 0.9, CFrame.new(base + Vector3.new(0, 10, 0)) * UPRIGHT, col, M.Concrete)
+	pole.Name = "UtilityPole"
+	-- 腕木
+	for _, y in ipairs({ 17.4, 18.6 }) do
+		deco(box(map, Vector3.new(0.3, 0.3, 3.6), CFrame.new(base + Vector3.new(0, y, 0)), C.steel, M.Metal))
+	end
+	if opts.transformer then
+		deco(
+			cylinder(
+				map,
+				2,
+				1.3,
+				CFrame.new(base + Vector3.new(-sx * 0.9, 14.6, 0)) * UPRIGHT,
+				Color3.fromRGB(120, 124, 120),
+				M.Metal
+			)
+		)
+	end
+	-- 汚れ（下のほうが黒い）
+	local g = deco(cylinder(map, 3, 0.94, CFrame.new(base + Vector3.new(0, 1.5, 0)) * UPRIGHT, C.grime, M.Concrete))
+	g.Transparency = 0.55
+	if opts.sign then
+		local plate = deco(
+			box(
+				map,
+				Vector3.new(0.1, 3, 0.9),
+				CFrame.new(base + Vector3.new(-sx * 0.5, 7, 0)),
+				Color3.fromRGB(30, 60, 140)
+			)
+		)
+		label(plate, sx > 0 and Enum.NormalId.Left or Enum.NormalId.Right, opts.sign, Color3.new(1, 1, 1), {
+			lit = true,
+			vertical = true,
+			strokeT = 1,
+			font = Enum.Font.GothamBold,
+		})
+	end
+	if opts.road then
+		roadSign(base + Vector3.new(-sx * 0.6, 9.5, 0), Vector3.new(0, 0, 1), opts.road)
+	end
+	return base
+end
+
+local function trashBin(pos: Vector3)
+	local b =
+		cylinder(map, 2.2, 1.6, CFrame.new(pos + Vector3.new(0, 1.1, 0)) * UPRIGHT, Color3.fromRGB(70, 90, 80), M.Metal)
+	b.Name = "TrashBin"
+	deco(
+		cylinder(
+			map,
+			0.2,
+			1.7,
+			CFrame.new(pos + Vector3.new(0, 2.25, 0)) * UPRIGHT,
+			Color3.fromRGB(40, 50, 46),
+			M.Metal
+		)
+	)
+end
+
+local function buildStreetPoles()
+	local x = ROAD + 0.8
+	local west, east = {}, {}
+	local plan = {
+		{ -1, -30, { sign = "歓楽町一丁目", road = "noParking" } },
+		{ -1, -66, { transformer = true } },
+		{ -1, -102, { sign = "歓楽町一丁目" } },
+		{ -1, -140, { transformer = true, road = "speed" } },
+		{ -1, -174, {} },
+		{ -1, -212, { transformer = true, sign = "歓楽町二丁目" } },
+		{ 1, -40, { transformer = true } },
+		{ 1, -78, { road = "speed" } },
+		{ 1, -116, { transformer = true, sign = "歓楽町一丁目" } },
+		{ 1, -154, {} },
+		{ 1, -196, { transformer = true, road = "noParking" } },
+	}
+	for _, p in ipairs(plan) do
+		local base = utilityPole(Vector3.new(p[1] * x, 0.5, p[2]), p[1], p[3])
+		table.insert(p[1] < 0 and west or east, base)
+	end
+	-- 歩道に沿った線（3本、たるんでいる）
+	for _, list in ipairs({ west, east }) do
+		for i = 1, #list - 1 do
+			for k, y in ipairs({ 18.6, 18.6, 17.4 }) do
+				local dz = (k - 2) * 1.2
+				wire(list[i] + Vector3.new(0, y, dz), list[i + 1] + Vector3.new(0, y, dz), 1 + k * 0.3)
+			end
+		end
+	end
+	-- 通りを横切る線（ななめにも渡る）
+	for i = 1, math.min(#west, #east) do
+		wire(west[i] + Vector3.new(0, 18, 0), east[i] + Vector3.new(0, 17.4, 0), 1.4)
+		if i % 2 == 0 then
+			wire(east[i] + Vector3.new(0, 16.8, 0), west[i] + Vector3.new(0, 16.4, 0), 1.8)
+		end
+	end
+	-- ビルの壁へ引き込む線
+	for _, list in ipairs({ west, east }) do
+		for i, b in ipairs(list) do
+			if i % 2 == 1 then
+				local sx = b.X > 0 and 1 or -1
+				wire(b + Vector3.new(0, 17.4, 0), Vector3.new(sx * FRONT, 15, b.Z + rand(-6, 6)), 0.8)
+			end
+		end
+	end
+	trashBin(Vector3.new(FRONT - 1.2, 0.5, -60))
+	trashBin(Vector3.new(-FRONT + 1.2, 0.5, -118))
+	trashBin(Vector3.new(-FRONT + 1.2, 0.5, -170))
+end
+
+--------------------------------------------------------------------------------
+-- 南の広場（シネマビルの前の、人が集まる石畳の広場）
+--------------------------------------------------------------------------------
+local function buildCinema()
+	local m = Instance.new("Model")
+	m.Name = "CinemaTower"
+	m.Parent = map
+	local W, D, H = PLAZA_LM_W, SOUTH_BACK_D, 118
+	local front = Vector3.new(PLAZA_LM_X, 0, PLAZA_S)
+	local out = Vector3.new(0, 0, 1)
+	local F = newFace(m, front, out, W, H)
+	local wall = Color3.fromRGB(150, 146, 138)
+	box(
+		m,
+		Vector3.new(W, H, D),
+		CFrame.fromMatrix(front - out * (D / 2) + Vector3.new(0, H / 2, 0), F.u, Vector3.yAxis),
+		wall,
+		M.Concrete
+	)
+	-- 下の3階: 店とシネマの入口（基壇）
+	local podium = 26
+	-- 基壇の横の帯（色の違う石）
+	for _, y in ipairs({ 9.6, podium - 0.4 }) do
+		fpanel(F, 0, y, W, 0.8, 0.5, Color3.fromRGB(96, 92, 88), M.Concrete, 0)
+	end
+	storefront(F, -W * 0.3, 10, 7.4, Color3.fromRGB(205, 184, 150), C.polished, true)
+	storefront(F, 0, 12, 8, Color3.fromRGB(225, 210, 186), C.polished, true)
+	storefront(F, W * 0.3, 10, 7.4, Color3.fromRGB(196, 176, 146), C.polished, true)
+	-- ひさしの照明
+	fpanel(F, 0, 9.2, W - 4, 0.5, 3.4, Color3.fromRGB(46, 46, 50), M.Metal, 0)
+	local strip = fpanel(F, 0, 8.9, W - 6, 0.1, 0.4, Color3.fromRGB(245, 236, 220), M.Neon, 3)
+	light(strip, 22, 1.2, Color3.fromRGB(255, 240, 220))
+	-- 下の階に重なる店の看板（大きさも明るさもばらばら）
+	local podSigns = {
+		{ "CINEMA 1-6 映画館", Color3.fromRGB(20, 20, 26), Color3.fromRGB(245, 240, 230), 1.1 },
+		{ "GAME CENTER", Color3.fromRGB(200, 30, 40), Color3.fromRGB(250, 250, 250), 1 },
+		{ "BOWLING 3F", Color3.fromRGB(30, 60, 150), Color3.fromRGB(245, 245, 245), 0.8 },
+		{ "喫茶 銀幕", Color3.fromRGB(236, 230, 214), Color3.fromRGB(110, 40, 30), 0.7 },
+	}
+	for i, sgn in ipairs(podSigns) do
+		local u = (i % 2 == 0 and 1 or -1) * rand(4, W / 2 - 9)
+		lightbox(m, Vector3.new(rand(10, 14), 2.2, 0.4), fcf(F, u, 10.5 + i * 3.6, 0.45), sgn[1], sgn[2], sgn[3], {
+			brightness = sgn[4],
+			dead = i == 4,
+		})
+	end
+	bladeSign(F, -(W / 2 - 2), 11, 14, "歓楽座", C.signBg, Color3.fromRGB(255, 60, 60), {
+		edge = Color3.fromRGB(255, 52, 60),
+		brightness = 1.6,
+		depth = 3.4,
+	})
+	-- 上の階: 縦の柱と横の窓の帯（夜はところどころだけ明るい）
+	local cols = math.floor(W / 6)
+	for i = 0, cols do
+		fpanel(F, -W / 2 + i * W / cols, (podium + H) / 2, 1, H - podium, 0.6, darker(wall, 0.8), M.Concrete, 0)
+	end
+	local v = podium + 4
+	while v < H - 6 do
+		for i = 1, cols do
+			local u = -W / 2 + (i - 0.5) * W / cols
+			local lit = chance(0.13)
+			local g = fpanel(
+				F,
+				u,
+				v,
+				W / cols - 1.4,
+				3.6,
+				0.1,
+				lit and pick(chance(0.5) and LIT_COOL or LIT_WARM) or C.darkGlass,
+				lit and M.Neon or M.Glass,
+				0.05
+			)
+			if not lit then
+				g.Reflectance = 0.22
+			end
+		end
+		fpanel(F, 0, v - 2.6, W, 0.5, 0.35, lighter(wall, 0.05), M.Concrete, 0)
+		v += 8
+	end
+	roofStreaks(F, H, wall, 10, 26)
+	cracks(F, 6, darker(wall, 0.6), podium, H - 2)
+	grime(F, 4, 1)
+	-- 屋上の大きな看板（広場と大通りから見える）
+	roofSignAt(m, front + Vector3.new(0, H, -4), out, W - 4, "KANRAKU-ZA CINEMA", Color3.fromRGB(240, 244, 255), {
+		height = 11,
+	})
+	local up = Instance.new("SpotLight")
+	up.Face = Enum.NormalId.Top
+	up.Angle = 60
+	up.Range = 30
+	up.Brightness = 1.2
+	up.Color = Color3.fromRGB(200, 210, 240)
+	up.Parent = fpanel(F, 0, H - 1, 1, 0.5, 1, C.steel, M.Metal, 2)
+	neon(
+		m,
+		Vector3.new(0.9, 0.9, 0.9),
+		CFrame.new(front + Vector3.new(W / 2 - 2, H + 15, -D / 2)),
+		Color3.fromRGB(230, 40, 35)
+	)
+	neon(
+		m,
+		Vector3.new(0.9, 0.9, 0.9),
+		CFrame.new(front + Vector3.new(-W / 2 + 2, H + 15, -D / 2)),
+		Color3.fromRGB(230, 40, 35)
+	)
+	addGlow(front, out, Color3.fromRGB(240, 228, 210), 16, 1.2)
+	return m
+end
+
+local function bench(pos: Vector3, yaw: number)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+	local seat =
+		box(map, Vector3.new(5, 0.3, 1.5), cf * CFrame.new(0, 1.5, 0), Color3.fromRGB(110, 78, 52), M.Wood, "Bench")
+	seat.Name = "Bench"
+	deco(box(map, Vector3.new(5, 1.2, 0.25), cf * CFrame.new(0, 2.4, 0.7), Color3.fromRGB(110, 78, 52), M.Wood))
+	for _, x in ipairs({ -2.1, 2.1 }) do
+		deco(box(map, Vector3.new(0.25, 1.5, 1.4), cf * CFrame.new(x, 0.75, 0), Color3.fromRGB(44, 44, 46), M.Metal))
+	end
+end
+
+local function tree(pos: Vector3)
+	deco(
+		cylinder(
+			map,
+			1.3,
+			6,
+			CFrame.new(pos + Vector3.new(0, 0.65, 0)) * UPRIGHT,
+			Color3.fromRGB(118, 114, 108),
+			M.Concrete
+		)
+	)
+	deco(
+		cylinder(
+			map,
+			0.2,
+			5.4,
+			CFrame.new(pos + Vector3.new(0, 1.35, 0)) * UPRIGHT,
+			Color3.fromRGB(44, 36, 30),
+			M.Ground
+		)
+	)
+	cylinder(map, 8, 0.8, CFrame.new(pos + Vector3.new(0, 5, 0)) * UPRIGHT, Color3.fromRGB(62, 50, 40), M.Wood).Name =
+		"TreeTrunk"
+	for i, d in ipairs({ 6, 4.6 }) do
+		local b = deco(Instance.new("Part"))
+		b.Shape = Enum.PartType.Ball
+		b.Anchored = true
+		b.Size = Vector3.new(d, d, d)
+		b.CFrame = CFrame.new(pos + Vector3.new(rand(-0.8, 0.8), 8.5 + i * 1.6, rand(-0.8, 0.8)))
+		b.Color = vary(Color3.fromRGB(52, 76, 50), 0.15)
+		b.Material = M.Grass
+		b.CastShadow = true
+		b.Parent = map
+	end
+end
+
+local function buildPlaza()
+	local w = PLAZA_E - PLAZA_W
+	local d = PLAZA_N - PLAZA_S
+	local cx, cz = (PLAZA_E + PLAZA_W) / 2, (PLAZA_N + PLAZA_S) / 2
+	box(map, Vector3.new(w, 0.3, d), CFrame.new(cx, 0.15, cz), Color3.fromRGB(104, 100, 96), M.Slate, "SouthPlaza")
+	-- 石の目地（タイル）
+	for x = PLAZA_W + 8, PLAZA_E - 1, 8 do
+		deco(box(map, Vector3.new(0.18, 0.04, d), CFrame.new(x, 0.31, cz), Color3.fromRGB(70, 68, 66), M.Concrete))
+	end
+	for z = PLAZA_S + 8, PLAZA_N - 1, 8 do
+		deco(box(map, Vector3.new(w, 0.04, 0.18), CFrame.new(cx, 0.31, z), Color3.fromRGB(70, 68, 66), M.Concrete))
+	end
+	-- 広場の明るい街灯（白い光）
+	for _, p in ipairs({
+		Vector3.new(-26, 0.3, -232),
+		Vector3.new(-26, 0.3, -264),
+		Vector3.new(42, 0.3, -232),
+		Vector3.new(42, 0.3, -264),
+		Vector3.new(8, 0.3, -248),
+	}) do
+		box(map, Vector3.new(0.5, 14, 0.5), CFrame.new(p + Vector3.new(0, 7, 0)), Color3.fromRGB(60, 62, 66), M.Metal)
+		local head = neon(
+			map,
+			Vector3.new(1.6, 0.5, 1.6),
+			CFrame.new(p + Vector3.new(0, 14.2, 0)),
+			Color3.fromRGB(232, 236, 240)
+		)
+		light(head, 34, 1.05, Color3.fromRGB(220, 228, 240), true)
+	end
+	-- 木とベンチ
+	for _, p in ipairs({
+		Vector3.new(-18, 0.3, -238),
+		Vector3.new(-18, 0.3, -260),
+		Vector3.new(34, 0.3, -238),
+		Vector3.new(34, 0.3, -260),
+	}) do
+		tree(p)
+		bench(p + Vector3.new(0, 0, 5), 0)
+		bench(p + Vector3.new(0, 0, -5), math.pi)
+	end
+	-- 車止めのポール（大通りから広場に入る所）
+	for x = -6, 6, 3 do
+		deco(cylinder(map, 2.4, 0.5, CFrame.new(x, 1.5, PLAZA_N - 2) * UPRIGHT, Color3.fromRGB(150, 150, 146), M.Metal))
+	end
+	trashBin(Vector3.new(-10, 0.3, -246))
+	trashBin(Vector3.new(26, 0.3, -250))
+	vendingMachine(Vector3.new(PLAZA_W, 0.3, -262), Vector3.new(1, 0, 0))
+	vendingMachine(Vector3.new(PLAZA_W, 0.3, -266), Vector3.new(1, 0, 0))
+
+	-- 広場をかこむ建物
+	buildKinseigai(PLAZA_W, PLAZA_N, PLAZA_N - 30)
+	buildLine(
+		Vector3.new(PLAZA_W, 0, PLAZA_N - 30),
+		Vector3.new(0, 0, -1),
+		PLAZA_N - 30 - PLAZA_S,
+		Vector3.new(1, 0, 0),
+		PLAZA_W - WEST_BACK,
+		{ minW = 12, maxW = 16 }
+	)
+	buildLine(
+		Vector3.new(PLAZA_E, 0, PLAZA_N),
+		Vector3.new(0, 0, -1),
+		PLAZA_N - PLAZA_S,
+		Vector3.new(-1, 0, 0),
+		EAST_BACK - PLAZA_E,
+		{ minW = 16, maxW = 22 }
+	)
+	local lmW = PLAZA_LM_X - PLAZA_LM_W / 2
+	local lmE = PLAZA_LM_X + PLAZA_LM_W / 2
+	buildLine(
+		Vector3.new(WEST_BACK, 0, PLAZA_S),
+		Vector3.new(1, 0, 0),
+		lmW - WEST_BACK,
+		Vector3.new(0, 0, 1),
+		SOUTH_BACK_D
+	)
+	buildLine(Vector3.new(lmE, 0, PLAZA_S), Vector3.new(1, 0, 0), EAST_BACK - lmE, Vector3.new(0, 0, 1), SOUTH_BACK_D)
+	buildCinema()
 end
 
 --------------------------------------------------------------------------------
@@ -2079,8 +3188,8 @@ function World.build()
 	for _, s in ipairs({ -1, 1 }) do
 		box(
 			map,
-			Vector3.new(8, 0.5, 220),
-			CFrame.new(s * 14, 0.25, -110),
+			Vector3.new(FRONT - ROAD, 0.5, 220),
+			CFrame.new(s * (FRONT + ROAD) / 2, 0.25, -110),
 			C.sidewalk,
 			Enum.Material.Pavement,
 			"Sidewalk"
@@ -2089,8 +3198,8 @@ function World.build()
 	box(map, Vector3.new(140, 0.2, 92), CFrame.new(0, 0.1, 46), C.plaza, Enum.Material.Pavement, "StationPlaza")
 	box(
 		map,
-		Vector3.new(77, 0.3, ALLEY_HALF * 2),
-		CFrame.new(56.5, 0.15, ALLEY_Z),
+		Vector3.new(EAST_BACK - FRONT, 0.3, ALLEY_HALF * 2),
+		CFrame.new((EAST_BACK + FRONT) / 2, 0.15, ALLEY_Z),
 		Color3.fromRGB(70, 60, 55),
 		Enum.Material.Cobblestone,
 		"AlleyFloor"
@@ -2102,8 +3211,9 @@ function World.build()
 		local ln = deco(box(map, Vector3.new(0.35, 0.05, rand(3.6, 5)), CFrame.new(0, 0.025, z), C.line, M.Concrete))
 		ln.Transparency = rand(0.1, 0.45)
 	end
-	for x = -8.75, 8.75, 2.5 do
-		deco(box(map, Vector3.new(1.2, 0.05, 5), CFrame.new(x, 0.025, -4), C.line))
+	for x = -ROAD + 1.25, ROAD - 1.2, 2.5 do
+		local zebra = deco(box(map, Vector3.new(1.2, 0.05, 5), CFrame.new(x, 0.025, -4), C.line, M.Concrete))
+		zebra.Transparency = rand(0.05, 0.3)
 	end
 
 	-- 街灯
@@ -2114,7 +3224,7 @@ function World.build()
 			box(
 				map,
 				Vector3.new(0.4, 11, 0.4),
-				CFrame.new(sx * 11, 6, z),
+				CFrame.new(sx * (ROAD + 1), 6, z),
 				Color3.fromRGB(30, 30, 34),
 				Enum.Material.Metal
 			)
@@ -2122,13 +3232,17 @@ function World.build()
 				box(
 					map,
 					Vector3.new(3, 0.3, 0.3),
-					CFrame.new(sx * 9.6, 11.4, z),
+					CFrame.new(sx * (ROAD - 0.4), 11.4, z),
 					Color3.fromRGB(30, 30, 34),
 					Enum.Material.Metal
 				)
 			)
-			local head =
-				neon(map, Vector3.new(1.6, 0.35, 0.8), CFrame.new(sx * 8.4, 11.2, z), Color3.fromRGB(255, 214, 150))
+			local head = neon(
+				map,
+				Vector3.new(1.6, 0.35, 0.8),
+				CFrame.new(sx * (ROAD - 1.6), 11.2, z),
+				Color3.fromRGB(255, 214, 150)
+			)
 			light(head, 24, 1.3, Color3.fromRGB(255, 214, 150), true)
 		end
 	end
@@ -2138,15 +3252,15 @@ function World.build()
 		box(
 			map,
 			Vector3.new(1.6, 22, 1.6),
-			CFrame.new(sx * 16.5, 11, 0),
+			CFrame.new(sx * (FRONT - 1.5), 11, 0),
 			Color3.fromRGB(30, 30, 34),
 			Enum.Material.Metal
 		)
-		neon(map, Vector3.new(1.8, 1, 1.8), CFrame.new(sx * 16.5, 22.4, 0), Color3.fromRGB(255, 210, 120))
+		neon(map, Vector3.new(1.8, 1, 1.8), CFrame.new(sx * (FRONT - 1.5), 22.4, 0), Color3.fromRGB(255, 210, 120))
 	end
 	local gate = box(
 		map,
-		Vector3.new(38, 4.6, 1.4),
+		Vector3.new(FRONT * 2 + 2, 4.6, 1.4),
 		CFrame.new(0, 19, 0),
 		Color3.fromRGB(170, 18, 28),
 		Enum.Material.SmoothPlastic,
@@ -2161,7 +3275,7 @@ function World.build()
 	)
 	label(gate, Enum.NormalId.Back, "歓楽町一番街", Color3.fromRGB(255, 245, 230), { brightness = 2.2, pps = 20 })
 	for _, y in ipairs({ 16.55, 21.45 }) do
-		neon(map, Vector3.new(38.6, 0.35, 1.6), CFrame.new(0, y, 0), Color3.fromRGB(255, 210, 120))
+		neon(map, Vector3.new(FRONT * 2 + 2.6, 0.35, 1.6), CFrame.new(0, y, 0), Color3.fromRGB(255, 210, 120))
 	end
 	local plate = deco(box(map, Vector3.new(16, 1.2, 0.5), CFrame.new(0, 15.6, 0), C.signBg))
 	label(plate, Enum.NormalId.Back, "KANRAKU-CHO ICHIBANGAI", Color3.fromRGB(255, 220, 150), { brightness = 2 })
@@ -2316,30 +3430,22 @@ function World.build()
 	-- （端の建物は、空き地や路地から見える横の面にも汚れや配管を付ける）
 	buildRow(-1, 0, -42, "side", "side")
 	buildRow(-1, -78, -132, "side", "side")
-	buildRow(-1, -168, SOUTH_END, "side", nil)
+	buildRow(-1, -168, SOUTH_END, "side", "side")
 	-- 通りの建物（東側）
 	buildRow(1, 0, ALLEY_Z + ALLEY_HALF, "side", "alley", "hotel") -- 駅側の入口は新しいホテル（古い街との対比）
 	buildRow(1, ALLEY_Z - ALLEY_HALF, -130, "alley", nil)
 	buildRow(1, -150, -172, nil, "side")
-	buildRow(1, -208, SOUTH_END, "side", nil)
+	buildRow(1, -208, SOUTH_END, "side", "side")
 
-	-- 通りの突き当たり（金星街）
-	box(
-		map,
-		Vector3.new(160, 30, 18),
-		CFrame.new(16.5, 15, SOUTH_END - 9),
-		Color3.fromRGB(92, 80, 70),
-		M.Concrete,
-		"SouthEnd"
-	)
-	buildKinseigai()
+	-- 通りの突き当たりの広場（金星街・シネマビル）
+	buildPlaza()
 
 	-- 見えない外壁
 	local walls = {
-		{ Vector3.new(2, 200, 340), Vector3.new(WEST_BACK - 1, 100, -72) },
-		{ Vector3.new(2, 200, 340), Vector3.new(EAST_BACK + 1, 100, -72) },
+		{ Vector3.new(2, 200, 404), Vector3.new(WEST_BACK - 1, 100, -106) },
+		{ Vector3.new(2, 200, 404), Vector3.new(EAST_BACK + 1, 100, -106) },
 		{ Vector3.new(162, 200, 2), Vector3.new(16.5, 100, 94) },
-		{ Vector3.new(162, 200, 2), Vector3.new(16.5, 100, -238) },
+		{ Vector3.new(162, 200, 2), Vector3.new(16.5, 100, PLAZA_S - SOUTH_BACK_D - 1) },
 	}
 	for _, w in ipairs(walls) do
 		local p = box(map, w[1], CFrame.new(w[2]), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, "Boundary")
@@ -2353,13 +3459,20 @@ function World.build()
 	----------------------------------------------------------------------------
 	local plots = {}
 	for i, zc in ipairs({ -60, -150 }) do
-		box(map, Vector3.new(44, 0.2, 36), CFrame.new(-40, 0.1, zc), C.lot, Enum.Material.Concrete, "Lot" .. i)
+		box(
+			map,
+			Vector3.new(-FRONT - WEST_BACK, 0.2, 36),
+			CFrame.new((WEST_BACK - FRONT) / 2, 0.1, zc),
+			C.lot,
+			Enum.Material.Concrete,
+			"Lot" .. i
+		)
 		plots[i] = {
 			index = i,
-			origin = CFrame.new(-24, 0, zc) * CFrame.Angles(0, -math.pi / 2, 0),
+			origin = CFrame.new(-FRONT - 6, 0, zc) * CFrame.Angles(0, -math.pi / 2, 0),
 			lotMin = Vector3.new(WEST_BACK, -10, zc - 18),
 			lotMax = Vector3.new(-FRONT, 100, zc + 18),
-			streetPoint = Vector3.new(-4, 0, zc),
+			streetPoint = Vector3.new(-3, 0, zc),
 			family = Config.FAMILIES[i],
 		}
 	end
@@ -2367,10 +3480,17 @@ function World.build()
 	----------------------------------------------------------------------------
 	-- 黒鉄組の本部（東側）
 	----------------------------------------------------------------------------
-	box(map, Vector3.new(77, 0.2, 36), CFrame.new(56.5, 0.1, -190), C.lot, Enum.Material.Concrete, "RivalLot")
+	box(
+		map,
+		Vector3.new(EAST_BACK - FRONT, 0.2, 36),
+		CFrame.new((EAST_BACK + FRONT) / 2, 0.1, -190),
+		C.lot,
+		Enum.Material.Concrete,
+		"RivalLot"
+	)
 	box(map, Vector3.new(44, 40, 36), CFrame.new(73, 20, -190), Color3.fromRGB(34, 34, 40), Enum.Material.Concrete)
 	local rival = {
-		origin = CFrame.new(24, 0, -190) * CFrame.Angles(0, math.pi / 2, 0),
+		origin = CFrame.new(FRONT + 6, 0, -190) * CFrame.Angles(0, math.pi / 2, 0),
 	}
 
 	----------------------------------------------------------------------------
@@ -2393,9 +3513,14 @@ function World.build()
 		})
 	end
 	-- 東の歩道の屋台ラーメン（客側 = 通り = -X）
-	addStall("ramen1", "RamenStall", CFrame.new(13.5, 0.5, -30) * CFrame.Angles(0, math.pi / 2, 0), "ramen")
+	addStall("ramen1", "RamenStall", CFrame.new(FRONT - 2.2, 0.5, -30) * CFrame.Angles(0, math.pi / 2, 0), "ramen")
 	-- 西の歩道の焼き鳥（客側 = +X）
-	addStall("yakitori", "YakitoriStall", CFrame.new(-13.5, 0.5, -95) * CFrame.Angles(0, -math.pi / 2, 0), "yakitori")
+	addStall(
+		"yakitori",
+		"YakitoriStall",
+		CFrame.new(-FRONT + 2.2, 0.5, -95) * CFrame.Angles(0, -math.pi / 2, 0),
+		"yakitori"
+	)
 	-- 路地の屋台ラーメン（客側 = 路地の真ん中 = +Z）
 	addStall("ramen2", "RamenStall", CFrame.new(50, 0.3, ALLEY_Z - 3.6) * CFrame.Angles(0, math.pi, 0), "ramen")
 
@@ -2550,6 +3675,7 @@ function World.build()
 
 	buildLandmarks()
 	buildAlleyClutter()
+	buildStreetPoles()
 	buildStreetDressing()
 
 	return {

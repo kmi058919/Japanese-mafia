@@ -33,7 +33,9 @@ __run(0.1)
 check(a:GetAttribute("AllyUserId") == b.UserId and b:GetAttribute("AllyUserId") == a.UserId, "allied")
 check(netcount("Sakazuki", "ceremony") == 2, "ceremony to both")
 print("  tag title:", a.Character.Head.MafiaTag.Title.Text)
--- no friendly fire
+-- no friendly fire（屋台のチンピラが届かない所で）
+tp(a, Vector3.new(0, 0, -60)); tp(b, Vector3.new(3, 0, -60))
+__run(0.1)
 __equip(b, "Fists")
 local hp = a.Character.Humanoid.Health
 __localPlayer = nil
@@ -42,11 +44,11 @@ check(a.Character.Humanoid.Health == hp, "no friendly fire")
 -- ally turf protection: Alice claims ramen
 local function prompts(action) local o = {} for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("ProximityPrompt") and d.ActionText == action then table.insert(o, d) end end return o end
 for _, m in ipairs(workspace.NPCs:GetChildren()) do
-	if m.Humanoid.DisplayName == "チンピラ" and (m:GetPivot().Position - Vector3.new(13.5, 0, -30)).Magnitude < 10 then m.Humanoid.Health = 0 end
+	if m.Humanoid.DisplayName == "チンピラ" and (m:GetPivot().Position - Vector3.new(10.8, 0, -30)).Magnitude < 10 then m.Humanoid.Health = 0 end
 end
 __run(0.5)
 local claim
-for _, c in ipairs(prompts("Claim turf")) do if (c.Parent.Position - Vector3.new(13.5, 0, -30)).Magnitude < 6 then claim = c end end
+for _, c in ipairs(prompts("Claim turf")) do if (c.Parent.Position - Vector3.new(10.8, 0, -30)).Magnitude < 6 then claim = c end end
 claim.Triggered:Fire(a)
 __run(0.1)
 check(a:GetAttribute("TurfClaimed") == 1, "Alice claimed ramen")
