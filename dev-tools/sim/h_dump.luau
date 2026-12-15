@@ -48,7 +48,7 @@ for _, d in ipairs(workspace:GetDescendants()) do
 				for _, l in ipairs(g:GetDescendants()) do
 					if l:IsA("TextLabel") and l.Text ~= "" then
 						local tc = l.TextColor3
-						table.insert(texts, { kind = "s", face = g.Face.Name, text = l.Text, li = D[g].props.LightInfluence or 0, br = D[g].props.Brightness or 1, c = { tc.R, tc.G, tc.B }, ta = D[l].props.TextTransparency or 0, bg = l.BackgroundTransparency < 1 and { l.BackgroundColor3.R, l.BackgroundColor3.G, l.BackgroundColor3.B } or false })
+						table.insert(texts, { kind = "s", face = g.Face.Name, text = l.Text, li = D[g].props.LightInfluence or 0, br = D[g].props.Brightness or 1, c = { tc.R, tc.G, tc.B }, ta = D[l].props.TextTransparency or 0, f = D[l].props.Font and D[l].props.Font.Name or nil, bg = l.BackgroundTransparency < 1 and { l.BackgroundColor3.R, l.BackgroundColor3.G, l.BackgroundColor3.B } or false })
 					end
 				end
 			elseif g:IsA("BillboardGui") then

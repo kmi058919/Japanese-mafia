@@ -1866,4 +1866,37 @@ do
 			end
 		end
 	end)
+
+	-- 豆電球の看板: 3つおきに順番に明るくなって、光が流れて見える
+	local chasers: { [BasePart]: number } = {}
+	local function trackChase(d: Instance)
+		if d:IsA("BasePart") then
+			local phase = d:GetAttribute("Chase")
+			if typeof(phase) == "number" then
+				chasers[d] = phase
+			end
+		end
+	end
+	task.spawn(function()
+		local mapFolder = workspace:WaitForChild("Map", 30)
+		if not mapFolder then
+			return
+		end
+		for _, d in ipairs(mapFolder:GetDescendants()) do
+			trackChase(d)
+		end
+		mapFolder.DescendantAdded:Connect(trackChase)
+		local step = 0
+		while true do
+			task.wait(0.22)
+			step = (step + 1) % 3
+			for part, phase in pairs(chasers) do
+				if not part.Parent then
+					chasers[part] = nil
+				else
+					part.Transparency = phase == step and 0 or 0.72
+				end
+			end
+		end
+	end)
 end

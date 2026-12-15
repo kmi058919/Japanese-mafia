@@ -85,7 +85,14 @@ function wedgeGeo(sx, sy, sz) {
   return g;
 }
 
-function textCanvas(lines, color, wPx, hPx, bg) {
+// Roblox の字体を、この環境にある字体のだいたい近いものに置きかえる
+const FONT_MAP = {};
+for (const f of ['Antique','Bodoni','Garamond','Merriweather','Fondamento','GrenzeGotisch','Fantasy']) FONT_MAP[f] = '900 SIZEpx "DejaVu Serif","IPAGothic",serif';
+for (const f of ['Kalam','IndieFlower','PatrickHand','PermanentMarker','AmaticSC']) FONT_MAP[f] = 'italic 700 SIZEpx "FreeSerif","IPAGothic",serif';
+for (const f of ['Arcade','Code','RobotoMono','SpecialElite','Michroma','Sarpanch']) FONT_MAP[f] = '800 SIZEpx "JetBrains Mono","IPAGothic",monospace';
+for (const f of ['Bangers','LuckiestGuy','FredokaOne','Oswald','RobotoCondensed','Highway']) FONT_MAP[f] = '900 SIZEpx "Inter Display","IPAGothic",sans-serif';
+function textCanvas(lines, color, wPx, hPx, bg, font) {
+  const fmt = FONT_MAP[font] || `900 SIZEpx ${fontFam}`;
   const c = document.createElement('canvas');
   c.width = Math.max(16, Math.min(2048, Math.round(wPx)));
   c.height = Math.max(16, Math.min(2048, Math.round(hPx)));
@@ -93,10 +100,10 @@ function textCanvas(lines, color, wPx, hPx, bg) {
   if (bg) { g.fillStyle = bg; g.fillRect(0,0,c.width,c.height); }
   const n = lines.length;
   let size = c.height / n * 0.88;
-  g.font = `900 ${size}px ${fontFam}`;
+  g.font = fmt.replace('SIZE', size);
   let maxW = Math.max(...lines.map(l => g.measureText(l).width));
   if (maxW > c.width * 0.92) size *= c.width * 0.92 / maxW;
-  g.font = `900 ${size}px ${fontFam}`;
+  g.font = fmt.replace('SIZE', size);
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineWidth = Math.max(1, size * 0.08); g.strokeStyle = 'rgba(0,0,0,0.6)';
   g.fillStyle = color;
@@ -151,7 +158,7 @@ for (const p of parts) {
       const r = new THREE.Vector3().crossVectors(u, n);
       const ext = v => Math.abs(v.x)*p.s[0] + Math.abs(v.y)*p.s[1] + Math.abs(v.z)*p.s[2];
       const w = ext(r), h = ext(u), d = ext(n);
-      const tex = textCanvas(t.text.split('\n'), rgb(t.c), w * 40, h * 40, t.bg ? rgb(t.bg) : null);
+      const tex = textCanvas(t.text.split('\n'), rgb(t.c), w * 40, h * 40, t.bg ? rgb(t.bg) : null, t.f);
       const lit = (t.li ?? 0) >= 0.5;
       const br = Math.min(t.br ?? 1, 2.6);
       const lm = lit ? new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.9 })

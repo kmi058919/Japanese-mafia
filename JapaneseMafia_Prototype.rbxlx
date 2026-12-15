@@ -580,35 +580,6 @@ local CURTAINS = {
 	Color3.fromRGB(200, 195, 180),
 }
 
--- 店の看板（架空の店。実在のブランドは使わない）
-local SIGN_WORDS = {
-	"カラオケ",
-	"焼肉",
-	"寿司",
-	"中華",
-	"喫茶",
-	"BAR",
-	"酒場",
-	"串カツ",
-	"天ぷら",
-	"牛丼",
-	"蕎麦",
-	"鉄板焼",
-	"占い",
-	"古着",
-	"ダーツ",
-	"漫画喫茶",
-	"餃子",
-	"おでん",
-	"スナック",
-	"KARAOKE",
-}
-local signIndex = 0
-local function nextSignWord()
-	signIndex = signIndex % #SIGN_WORDS + 1
-	return SIGN_WORDS[signIndex]
-end
-
 -- 雑居ビルの縦看板に並ぶテナント（行灯）
 local TENANTS = {
 	{ "スナック\n椿", Color3.fromRGB(245, 232, 200), Color3.fromRGB(170, 30, 30) },
@@ -654,11 +625,11 @@ local function nextOldShop()
 end
 local HOTEL_NAMES = { "HOTEL KAGURA", "HOTEL LUNE", "HOTEL SORA", "HOTEL MIYABI" }
 local FUN_NAMES = {
-	{ "カラオケ", "KARAOKE 24H" },
-	{ "ゲーム", "GAME HALL" },
-	{ "ダーツ", "DARTS & BAR" },
-	{ "ビリヤード", "BILLIARDS" },
-	{ "クラブ", "CLUB 蘭" },
+	{ "カラオケ", "KARAOKE 24H", Enum.Font.Bangers, "mic", false },
+	{ "ゲーム", "GAME HALL", Enum.Font.Arcade, nil, true },
+	{ "ダーツ", "DARTS & BAR", Enum.Font.Michroma, "dart", false },
+	{ "ビリヤード", "BILLIARDS", Enum.Font.Bodoni, "ball", true },
+	{ "クラブ", "Club 蘭", Enum.Font.IndieFlower, "glass", false },
 }
 local funIndex = 0
 local OFFICE_NAMES = { "第二新町ビル", "歓楽町センタービル", "新町第一ビル", "東和ビル" }
@@ -1054,6 +1025,13 @@ local function tenantSign(F: Face, u: number, vBottom: number, count: number, fa
 		local cf = fcf(F, u, vBottom + (i - 0.5) * ph, 0.2 + 1.65)
 		lightbox(F.parent, Vector3.new(0.6, ph - 0.2, 3.3), cf, t[1], t[2], t[3], {
 			faces = { Enum.NormalId.Right, Enum.NormalId.Left },
+			font = pick({
+				Enum.Font.GothamBold,
+				Enum.Font.Antique,
+				Enum.Font.FredokaOne,
+				Enum.Font.Bodoni,
+				Enum.Font.Oswald,
+			}),
 			dead = dead,
 			brightness = 0.9,
 			flicker = not dead and chance(0.06),
@@ -1282,6 +1260,503 @@ end
 local function nextRoofSign()
 	roofSignIndex = roofSignIndex % #ROOF_SIGNS + 1
 	return ROOF_SIGNS[roofSignIndex]
+end
+
+--------------------------------------------------------------------------------
+-- 個性のある看板: 店ごとに形・字体・光り方・小さな絵を変える
+--------------------------------------------------------------------------------
+-- 豆電球（チェイサー）: 順番に点いて流れる。動きは各プレイヤーの画面だけで付ける
+local function bulbs(F: Face, u: number, v: number, w: number, h: number, off: number, color: Color3?)
+	local col = color or Color3.fromRGB(255, 222, 160)
+	local step = 0.75
+	local i = 0
+	local function put(du: number, dv: number)
+		i += 1
+		local b = deco(Instance.new("Part"))
+		b.Shape = Enum.PartType.Ball
+		b.Anchored = true
+		b.Size = Vector3.new(0.34, 0.34, 0.34)
+		b.CFrame = fcf(F, u + du, v + dv, off)
+		b.Color = col
+		b.Material = M.Neon
+		b:SetAttribute("Chase", i % 3)
+		b.Parent = F.parent
+	end
+	for x = -w / 2, w / 2 - 0.01, step do
+		put(x, h / 2)
+	end
+	for y = h / 2, -h / 2 + 0.01, -step do
+		put(w / 2, y)
+	end
+	for x = w / 2, -w / 2 + 0.01, -step do
+		put(x, -h / 2)
+	end
+	for y = -h / 2, h / 2 - 0.01, step do
+		put(-w / 2, y)
+	end
+end
+
+-- 小さな絵（看板の横や上に付ける立体の目印）: cf の Front 面が外を向く
+local function iconProp(parent: Instance, cf: CFrame, kind: string, color: Color3)
+	local function part(size: Vector3, at: CFrame, col: Color3, shape: Enum.PartType?)
+		local p = deco(Instance.new("Part"))
+		p.Anchored = true
+		if shape then
+			p.Shape = shape
+		end
+		p.Size = size
+		p.CFrame = cf * at
+		p.Color = col
+		p.Material = M.Neon
+		p.Parent = parent
+		return p
+	end
+	local CYL = Enum.PartType.Cylinder
+	local up = CFrame.Angles(0, 0, math.pi / 2)
+	if kind == "mic" then -- マイク（カラオケ）
+		part(Vector3.new(1.1, 1.1, 1.1), CFrame.new(0, 0.7, 0), Color3.fromRGB(200, 204, 210), Enum.PartType.Ball)
+		part(Vector3.new(1.6, 0.45, 0.45), CFrame.new(0, -0.4, 0) * up, darker(color, 0.6), CYL)
+	elseif kind == "cup" then -- コーヒーカップ（喫茶）
+		part(Vector3.new(1.2, 1.5, 1.5), CFrame.new(0, 0, 0) * up, Color3.fromRGB(240, 236, 226), CYL)
+		part(Vector3.new(0.3, 0.8, 0.3), CFrame.new(0.95, 0.05, 0), Color3.fromRGB(240, 236, 226))
+		part(Vector3.new(0.12, 2.2, 2.2), CFrame.new(0, -0.66, 0) * up, Color3.fromRGB(240, 236, 226), CYL)
+		for k = -1, 1, 2 do
+			local st =
+				part(Vector3.new(0.12, 0.9, 0.12), CFrame.new(k * 0.3, 1.2, 0) * CFrame.Angles(0, 0, k * 0.3), color)
+			st.Transparency = 0.35
+		end
+	elseif kind == "glass" then -- カクテルグラス（BAR）
+		for k, d in ipairs({ 1.9, 1.4, 0.9, 0.4 }) do
+			part(Vector3.new(0.3, d, d), CFrame.new(0, 0.9 - (k - 1) * 0.3, 0) * up, color, CYL)
+		end
+		part(Vector3.new(1.1, 0.14, 0.14), CFrame.new(0, -0.15, 0) * up, color, CYL)
+		part(Vector3.new(0.12, 1.1, 1.1), CFrame.new(0, -0.7, 0) * up, color, CYL)
+		part(Vector3.new(0.4, 0.4, 0.4), CFrame.new(0.35, 1.15, -0.1), Color3.fromRGB(120, 200, 80), Enum.PartType.Ball)
+	elseif kind == "mug" then -- ビールジョッキ
+		part(Vector3.new(1.7, 1.3, 1.3), CFrame.new(0, 0, 0) * up, Color3.fromRGB(240, 170, 40), CYL)
+		part(Vector3.new(0.4, 1.4, 1.4), CFrame.new(0, 1, 0) * up, Color3.fromRGB(250, 248, 240), CYL)
+		part(Vector3.new(0.3, 1, 0.3), CFrame.new(0.85, 0, 0), Color3.fromRGB(240, 170, 40))
+	elseif kind == "fish" then -- 魚（寿司）
+		part(Vector3.new(1.3, 1.3, 0.3), CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.pi / 4), color)
+		part(Vector3.new(0.8, 0.8, 0.3), CFrame.new(1.25, 0, 0) * CFrame.Angles(0, 0, math.pi / 4), color)
+		part(Vector3.new(0.22, 0.22, 0.22), CFrame.new(-0.5, 0.15, -0.2), C.ink, Enum.PartType.Ball)
+	elseif kind == "bowl" then -- どんぶりと箸（ラーメン・牛丼）
+		part(Vector3.new(0.9, 2, 2), CFrame.new(0, 0, 0) * up, color, CYL)
+		part(Vector3.new(0.15, 2.15, 2.15), CFrame.new(0, 0.45, 0) * up, Color3.fromRGB(250, 246, 236), CYL)
+		for k = 0, 1 do
+			part(
+				Vector3.new(0.1, 2.2, 0.1),
+				CFrame.new(0.3 + k * 0.25, 1.2, 0) * CFrame.Angles(0, 0, -0.5),
+				Color3.fromRGB(200, 160, 90)
+			)
+		end
+	elseif kind == "ball" then -- ビリヤードの8番
+		part(Vector3.new(1.6, 1.6, 1.6), CFrame.new(), Color3.fromRGB(20, 20, 24), Enum.PartType.Ball)
+		local w = part(
+			Vector3.new(0.12, 0.7, 0.7),
+			CFrame.new(0, 0.1, -0.76) * CFrame.Angles(0, math.pi / 2, 0),
+			Color3.new(1, 1, 1),
+			CYL
+		)
+		label(w, Enum.NormalId.Right, "8", C.ink, { lit = true, strokeT = 1, font = Enum.Font.GothamBlack })
+	elseif kind == "dart" then -- ダーツの的
+		for k, c in ipairs({ color, Color3.fromRGB(20, 20, 24), color, Color3.fromRGB(240, 240, 240) }) do
+			part(
+				Vector3.new(0.1 + k * 0.02, 2.2 - (k - 1) * 0.5, 2.2 - (k - 1) * 0.5),
+				CFrame.new(0, 0, -k * 0.02) * CFrame.Angles(0, math.pi / 2, 0),
+				c,
+				CYL
+			)
+		end
+	end
+end
+
+-- 店の看板の種類
+--   box     : 中から光る四角い箱（字体と色で個性）
+--   letters : 1文字ずつ独立した箱文字（アメリカの古い店先）。古い街では消えた文字がある
+--   script  : 黒い板の上の手書きのネオン文字（BAR・喫茶・スナック）
+--   wood    : 木の板に彫った文字を、上の小さなランプが照らす（老舗）
+--   round   : 丸い突き出し看板（通りから見える）
+--   marquee : 豆電球で縁取った看板（順番に流れて光る）
+type ShopSign = {
+	text: string,
+	style: string,
+	bg: Color3,
+	fg: Color3,
+	font: Enum.Font,
+	icon: string?,
+	sub: string?,
+}
+local RED = Color3.fromRGB(190, 30, 34)
+local CREAM = Color3.fromRGB(242, 236, 220)
+local SHOP_SIGNS: { ShopSign } = {
+	{
+		text = "KARAOKE",
+		style = "letters",
+		bg = Color3.fromRGB(30, 30, 36),
+		fg = Color3.fromRGB(255, 214, 60),
+		font = Enum.Font.Bangers,
+		icon = "mic",
+		sub = "カラオケ",
+	},
+	{
+		text = "焼肉 牛若",
+		style = "box",
+		bg = Color3.fromRGB(40, 22, 20),
+		fg = Color3.fromRGB(255, 120, 60),
+		font = Enum.Font.Antique,
+		sub = "炭火",
+	},
+	{
+		text = "寿司 しげ",
+		style = "wood",
+		bg = Color3.fromRGB(200, 170, 120),
+		fg = Color3.fromRGB(30, 26, 22),
+		font = Enum.Font.Antique,
+		icon = "fish",
+	},
+	{
+		text = "中華 龍苑",
+		style = "box",
+		bg = RED,
+		fg = Color3.fromRGB(255, 214, 80),
+		font = Enum.Font.GothamBlack,
+	},
+	{
+		text = "Coffee",
+		style = "script",
+		bg = Color3.fromRGB(26, 22, 20),
+		fg = Color3.fromRGB(255, 190, 120),
+		font = Enum.Font.Kalam,
+		icon = "cup",
+		sub = "喫茶 ロマン",
+	},
+	{
+		text = "Bar",
+		style = "script",
+		bg = Color3.fromRGB(16, 16, 22),
+		fg = Color3.fromRGB(90, 140, 255),
+		font = Enum.Font.IndieFlower,
+		icon = "glass",
+	},
+	{
+		text = "串カツ",
+		style = "round",
+		bg = Color3.fromRGB(245, 200, 50),
+		fg = Color3.fromRGB(30, 30, 30),
+		font = Enum.Font.GothamBlack,
+	},
+	{ text = "天ぷら", style = "wood", bg = Color3.fromRGB(120, 84, 52), fg = CREAM, font = Enum.Font.Antique },
+	{
+		text = "牛丼",
+		style = "box",
+		bg = Color3.fromRGB(240, 120, 30),
+		fg = Color3.new(1, 1, 1),
+		font = Enum.Font.GothamBlack,
+		icon = "bowl",
+		sub = "24H",
+	},
+	{
+		text = "DINER",
+		style = "letters",
+		bg = Color3.fromRGB(26, 40, 44),
+		fg = Color3.fromRGB(255, 70, 70),
+		font = Enum.Font.Oswald,
+	},
+	{
+		text = "Snack 蘭",
+		style = "script",
+		bg = Color3.fromRGB(20, 16, 22),
+		fg = Color3.fromRGB(255, 90, 160),
+		font = Enum.Font.Fondamento,
+	},
+	{
+		text = "BEER HALL",
+		style = "marquee",
+		bg = Color3.fromRGB(30, 26, 22),
+		fg = Color3.fromRGB(255, 210, 90),
+		font = Enum.Font.LuckiestGuy,
+		icon = "mug",
+	},
+	{
+		text = "蕎麦",
+		style = "wood",
+		bg = Color3.fromRGB(60, 46, 34),
+		fg = CREAM,
+		font = Enum.Font.Antique,
+		sub = "手打ち",
+	},
+	{
+		text = "占い 星月",
+		style = "box",
+		bg = Color3.fromRGB(46, 30, 80),
+		fg = Color3.fromRGB(230, 210, 255),
+		font = Enum.Font.Fantasy,
+	},
+	{
+		text = "USED CLOTHING",
+		style = "letters",
+		bg = Color3.fromRGB(40, 40, 40),
+		fg = Color3.fromRGB(240, 240, 230),
+		font = Enum.Font.SpecialElite,
+		sub = "古着",
+	},
+	{
+		text = "DARTS",
+		style = "marquee",
+		bg = Color3.fromRGB(16, 30, 70),
+		fg = Color3.fromRGB(240, 240, 250),
+		font = Enum.Font.Michroma,
+		icon = "dart",
+	},
+	{ text = "餃子", style = "round", bg = RED, fg = Color3.new(1, 1, 1), font = Enum.Font.GothamBlack },
+	{
+		text = "おでん",
+		style = "wood",
+		bg = Color3.fromRGB(176, 146, 100),
+		fg = Color3.fromRGB(150, 30, 30),
+		font = Enum.Font.Antique,
+	},
+	{
+		text = "漫画喫茶",
+		style = "box",
+		bg = Color3.fromRGB(250, 220, 40),
+		fg = Color3.fromRGB(20, 20, 20),
+		font = Enum.Font.FredokaOne,
+		sub = "WiFi・シャワー",
+	},
+	{
+		text = "ラーメン",
+		style = "round",
+		bg = Color3.fromRGB(250, 240, 220),
+		fg = RED,
+		font = Enum.Font.GothamBlack,
+		icon = "bowl",
+	},
+	{
+		text = "POOL",
+		style = "letters",
+		bg = Color3.fromRGB(20, 50, 34),
+		fg = Color3.fromRGB(120, 230, 140),
+		font = Enum.Font.Bodoni,
+		icon = "ball",
+	},
+	{ text = "質 大黒", style = "box", bg = CREAM, fg = C.ink, font = Enum.Font.Antique, sub = "PAWN" },
+}
+local shopSignIndex = 0
+local function nextShopSign(): ShopSign
+	shopSignIndex = shopSignIndex % #SHOP_SIGNS + 1
+	return SHOP_SIGNS[shopSignIndex]
+end
+
+local function chars(s: string): { string }
+	local list = {}
+	for _, code in utf8.codes(s) do
+		table.insert(list, utf8.char(code))
+	end
+	return list
+end
+
+-- 看板を付ける（u, v = 看板の中心、w = 使える幅）
+local function shopSign(F: Face, u: number, v: number, w: number, info: ShopSign, decline: boolean?)
+	local style = info.style
+	local h = 2.2
+	local iconAt: number? = nil
+	if style == "box" then
+		local cf = fcf(F, u, v, 0.3)
+		if decline and chance(0.3) then
+			cf *= CFrame.Angles(0, 0, rand(-0.06, 0.06)) -- 金具がゆるんで少し傾いている
+		end
+		lightbox(F.parent, Vector3.new(w, h, 0.5), cf, info.text, info.bg, info.fg, {
+			font = info.font,
+			brightness = rand(0.75, 1.05),
+			dead = decline and chance(0.12),
+		})
+		fpanel(F, u, v + h / 2 + 0.1, w + 0.2, 0.18, 0.6, darker(info.bg, 0.6), M.Metal, 0) -- 上のふち
+		if info.sub then
+			lightbox(
+				F.parent,
+				Vector3.new(math.min(w * 0.3, 3.4), 0.9, 0.2),
+				fcf(F, u + w / 2 - math.min(w * 0.15, 1.7) - 0.2, v - h / 2 - 0.55, 0.3),
+				info.sub,
+				info.fg,
+				info.bg,
+				{
+					brightness = 0.9,
+					font = info.font,
+				}
+			)
+		end
+		addGlow(F.o + F.u * u, F.out, info.bg, w * 0.6, 0.7)
+	elseif style == "letters" then
+		local list = chars(info.text)
+		local n = #list
+		local lw = math.min(1.9, (w * 0.85) / n)
+		local total = lw * n
+		-- 文字を支える細い鉄の台
+		fpanel(F, u, v - 0.2, total + 0.6, 0.5, 0.4, darker(info.bg, 0.8), M.Metal, 0)
+		for k, ch in ipairs(list) do
+			if ch ~= " " then
+				local du = total / 2 - (k - 0.5) * lw -- 読む向きは面の -u 方向
+				local deadLetter = decline and chance(0.12)
+				local lb = deco(
+					box(F.parent, Vector3.new(lw * 0.9, 2.1, 0.45), fcf(F, u + du, v + 0.4, 0.6), info.bg, M.Metal)
+				)
+				label(lb, Enum.NormalId.Front, ch, deadLetter and darker(info.fg, 0.35) or info.fg, {
+					font = info.font,
+					lit = deadLetter,
+					brightness = deadLetter and 1 or rand(1.3, 1.8),
+					strokeT = 1,
+					pad = 0.02,
+				})
+			end
+		end
+		if info.sub then
+			lightbox(
+				F.parent,
+				Vector3.new(math.min(w * 0.35, 4), 0.9, 0.2),
+				fcf(F, u, v - 1.1, 0.25),
+				info.sub,
+				info.bg,
+				info.fg,
+				{
+					brightness = 0.85,
+				}
+			)
+		end
+		addGlow(F.o + F.u * u, F.out, info.fg, total * 0.6, 0.9)
+		iconAt = u + total / 2 + 1.2
+	elseif style == "script" then
+		local board = fpanel(F, u, v, w, h + 0.4, 0.3, info.bg, M.SmoothPlastic, 0)
+		label(board, Enum.NormalId.Front, info.text, info.fg, {
+			font = info.font,
+			brightness = rand(2, 2.6),
+			strokeT = 0.85,
+			stroke = info.fg,
+			pad = 0.04,
+		})
+		-- 字の下のネオンの線（筆の勢い）
+		local swash = fpanel(F, u - w * 0.1, v - h / 2 + 0.05, w * 0.55, 0.12, 0.12, info.fg, M.Neon, 0.32)
+		swash.Transparency = 0.15
+		if info.sub then
+			local small =
+				fpanel(F, u + w * 0.3, v - h / 2 - 0.6, math.min(4, w * 0.4), 0.8, 0.1, info.bg, M.SmoothPlastic, 0.05)
+			label(small, Enum.NormalId.Front, info.sub, CREAM, { lit = true, strokeT = 1, font = Enum.Font.Antique })
+		end
+		light(swash, 10, 0.6, info.fg)
+		addGlow(F.o + F.u * u, F.out, info.fg, w * 0.5, 1)
+		iconAt = u + w / 2 + 1.3
+	elseif style == "wood" then
+		local board = fpanel(F, u, v, w, h + 0.3, 0.35, info.bg, M.WoodPlanks, 0)
+		label(board, Enum.NormalId.Front, info.text, info.fg, { lit = true, font = info.font, strokeT = 1, pad = 0.08 })
+		if info.sub then
+			local tag = fpanel(F, u - w / 2 + 0.9, v, 0.9, h * 0.8, 0.1, RED, M.Fabric, 0.36)
+			label(tag, Enum.NormalId.Front, info.sub, CREAM, { lit = true, vertical = true, strokeT = 1 })
+		end
+		-- 上の小さなランプが板を照らす
+		for _, k in ipairs({ -0.3, 0.3 }) do
+			fpanel(F, u + k * w, v + h / 2 + 0.5, 0.12, 0.12, 1.2, C.steel, M.Metal, 0)
+			local lamp = deco(
+				box(F.parent, Vector3.new(0.5, 0.3, 0.4), fcf(F, u + k * w, v + h / 2 + 0.45, 1.3), C.steel, M.Metal)
+			)
+			local sp = Instance.new("SpotLight")
+			sp.Face = Enum.NormalId.Bottom
+			sp.Angle = 70
+			sp.Range = 4
+			sp.Brightness = 1.4
+			sp.Color = Color3.fromRGB(255, 214, 160)
+			sp.Parent = lamp
+		end
+		addGlow(F.o + F.u * u, F.out, Color3.fromRGB(200, 150, 90), w * 0.4, 0.5)
+		iconAt = u + w / 2 + 1.3
+	elseif style == "round" then
+		-- 店先の細い看板と、通りへ突き出した丸い看板
+		lightbox(F.parent, Vector3.new(w, 1.6, 0.4), fcf(F, u, v - 0.3, 0.25), info.text, info.bg, info.fg, {
+			font = info.font,
+			brightness = 0.9,
+		})
+		local du = u + (w / 2 - 0.4) * (chance(0.5) and 1 or -1)
+		fpanel(F, du, v + 2.6, 0.2, 0.2, 1.4, C.steel, M.Metal, 0)
+		local disc = deco(cylinder(F.parent, 0.55, 3, fcf(F, du, v + 1.4, 2.1), info.bg, M.SmoothPlastic))
+		deco(cylinder(F.parent, 0.42, 3.2, disc.CFrame, darker(info.bg, 0.5), M.Metal)) -- 金属のふち
+		for _, face in ipairs({ Enum.NormalId.Right, Enum.NormalId.Left }) do
+			label(
+				disc,
+				face,
+				chars(info.text)[1],
+				info.fg,
+				{ font = info.font, brightness = 1.1, strokeT = 1, pad = 0.2 }
+			)
+		end
+		light(disc, 9, 0.6, lighter(info.bg, 0.3))
+		addGlow(F.o + F.u * du, F.out, info.bg, 1.6, 0.6)
+		iconAt = info.icon and u - (du - u) * 0.8 or nil
+	elseif style == "marquee" then
+		lightbox(F.parent, Vector3.new(w, h + 0.4, 0.5), fcf(F, u, v, 0.3), info.text, info.bg, info.fg, {
+			font = info.font,
+			brightness = 1.2,
+		})
+		bulbs(F, u, v, w + 0.5, h + 0.9, 0.6)
+		addGlow(F.o + F.u * u, F.out, Color3.fromRGB(255, 220, 150), w * 0.7, 1.1)
+		iconAt = u + w / 2 + 1.4
+	end
+	if info.icon then
+		if iconAt and math.abs(iconAt) < F.w / 2 - 1 then
+			iconProp(F.parent, fcf(F, iconAt, v + 0.2, 1), info.icon, info.fg)
+		else
+			-- 横に場所がなければ看板の上にのせる
+			iconProp(F.parent, fcf(F, u - w / 2 + 1.2, v + h / 2 + 1.5, 0.8), info.icon, info.fg)
+		end
+	end
+end
+
+-- アメリカ式の縦の看板: 1文字ずつの箱が縦に並び、ふちを豆電球が流れる
+local function letterBlade(
+	F: Face,
+	u: number,
+	vBottom: number,
+	word: string,
+	bg: Color3,
+	fg: Color3,
+	font: Enum.Font,
+	decline: boolean?
+)
+	local list = chars(word)
+	local lh = 1.9
+	local d = 2.6
+	local h = #list * lh + 0.8
+	for _, dv in ipairs({ 0.6, h - 0.6 }) do
+		fpanel(F, u, vBottom + dv, 0.25, 0.25, 1.2, C.steel, M.Metal, 0)
+	end
+	fpanel(F, u, vBottom + h / 2, 0.7, h, d + 0.2, darker(bg, 0.7), M.Metal, 1.1)
+	for k, ch in ipairs(list) do
+		local v = vBottom + h - 0.4 - (k - 0.5) * lh
+		local dead = decline and chance(0.15)
+		local lb = deco(box(F.parent, Vector3.new(0.8, lh - 0.2, d - 0.3), fcf(F, u, v, 1.25 + d / 2), bg, M.Metal))
+		for _, face in ipairs({ Enum.NormalId.Right, Enum.NormalId.Left }) do
+			label(lb, face, ch, dead and darker(fg, 0.35) or fg, {
+				font = font,
+				lit = dead,
+				brightness = dead and 1 or 1.6,
+				strokeT = 1,
+				pad = 0.04,
+			})
+		end
+	end
+	-- 外側のふちの豆電球
+	local S = newFace(F.parent, F.o + F.u * u + F.out * (1.2 + d + 0.15), F.out, 0, h)
+	for k = 0, math.floor(h / 0.7) do
+		local b = deco(Instance.new("Part"))
+		b.Shape = Enum.PartType.Ball
+		b.Anchored = true
+		b.Size = Vector3.new(0.32, 0.32, 0.32)
+		b.CFrame = fcf(S, 0, vBottom + 0.3 + k * 0.7, 0)
+		b.Color = Color3.fromRGB(255, 222, 160)
+		b.Material = M.Neon
+		b:SetAttribute("Chase", k % 3)
+		b.Parent = F.parent
+	end
+	addGlow(F.o + F.u * u, F.out, fg, 1.8, 0.9)
 end
 
 -- 木の給水塔（ニューヨークの古いビルのような）
@@ -1655,24 +2130,8 @@ KINDS.zakkyo = {
 		else
 			shutter(F, sfU, sfW, 6.8, Color3.fromRGB(120, 118, 110))
 		end
-		-- 店の看板（行灯）
-		local word = nextSignWord()
-		local bgs = {
-			{ Color3.fromRGB(245, 240, 228), Color3.fromRGB(170, 30, 30) },
-			{ Color3.fromRGB(28, 28, 32), Color3.fromRGB(240, 220, 170) },
-			{ Color3.fromRGB(240, 205, 70), Color3.fromRGB(30, 30, 30) },
-			{ Color3.fromRGB(170, 30, 32), Color3.fromRGB(250, 245, 235) },
-		}
-		local bg = pick(bgs)
-		lightbox(
-			ctx.model,
-			Vector3.new(sfW, 2.2, 0.5),
-			fcf(F, sfU, 8.6, 0.3),
-			word,
-			bg[1],
-			bg[2],
-			{ brightness = 0.95 }
-		)
+		-- 店の看板（店ごとに形・字体・光り方が違う）
+		shopSign(F, sfU, 8.6, sfW, nextShopSign(), F.o.Z < -150)
 		-- 細い階段の入口（上の階のテナントへ）
 		local doorU = -s * (F.w / 2 - 2.4)
 		fpanel(F, doorU, 3.6, 3, 7.2, 0.1, Color3.fromRGB(16, 16, 18), M.SmoothPlastic, 0)
@@ -1936,8 +2395,15 @@ KINDS.fun = {
 		-- ネオンで囲んだ横看板
 		local sw = F.w * 0.78
 		local sb = fpanel(F, 0, 8.9, sw, 2.4, 0.5, Color3.fromRGB(16, 16, 20), M.SmoothPlastic, 0)
-		label(sb, Enum.NormalId.Front, names[2], accent, { brightness = 2.2, strokeT = 0.6 })
-		neonFrame(F, 0, 8.9, sw, 2.4, accent, 0.5)
+		label(sb, Enum.NormalId.Front, names[2], accent, { brightness = 2.2, strokeT = 0.6, font = names[3] })
+		if names[5] then
+			bulbs(F, 0, 8.9, sw + 0.5, 3.1, 0.65) -- 豆電球が流れる
+		else
+			neonFrame(F, 0, 8.9, sw, 2.4, accent, 0.5)
+		end
+		if names[4] then
+			iconProp(ctx.model, fcf(F, -sw / 2 + 1.4, 8.9 + 2.9, 0.8), names[4], accent) -- 看板の上の絵
+		end
 		addGlow(F.o, F.out, accent, sw * 0.8, 1.2)
 		-- 突き出したネオンの縦看板
 		local vh = math.min(ctx.height - 14, 18)
@@ -1997,15 +2463,7 @@ KINDS.apartment = {
 			shutter(F, -F.w * 0.2, F.w * 0.5, 7, Color3.fromRGB(118, 112, 100))
 		else
 			storefront(F, -F.w * 0.2, F.w * 0.45, 6.6, pick(LIT_WARM):Lerp(Color3.new(1, 0.9, 0.8), 0.3), C.alu, true)
-			lightbox(
-				ctx.model,
-				Vector3.new(F.w * 0.45, 1.8, 0.4),
-				fcf(F, -F.w * 0.2, 8.2, 0.2),
-				nextSignWord(),
-				Color3.fromRGB(240, 236, 226),
-				Color3.fromRGB(40, 40, 40),
-				{ brightness = 0.85 }
-			)
+			shopSign(F, -F.w * 0.2, 8.2, F.w * 0.45, nextShopSign(), true)
 		end
 		-- 郵便受けのある入口
 		fpanel(F, F.w * 0.3, 3.6, 3.4, 7.2, 0.1, Color3.fromRGB(70, 66, 60), M.Glass, 0)
@@ -2109,16 +2567,16 @@ KINDS.office = {
 -- 古いアメリカのレンガのビル（20世紀はじめの商業ビル）:
 --   石のまぐさと窓台、上の飾り軒（コーニス）、鉄の非常階段、木の給水塔、壁の消えかけた広告
 local BRICK_SHOPS = {
-	{ "DINER 新町", "DINER" },
-	{ "TAILOR 小松", "TAILOR" },
-	{ "RECORDS 夜鷹", "RECORDS" },
-	{ "質 PAWN 大黒", "PAWN" },
-	{ "HOTEL 白鳥", "HOTEL" },
-	{ "BILLIARDS 玉", "POOL" },
-	{ "LIQUOR 酒の丸", "LIQUOR" },
-	{ "CAFE 灯台", "CAFE" },
-	{ "BARBER 理容", "BARBER" },
-	{ "JAZZ BAR 青", "JAZZ" },
+	{ "DINER 新町", "DINER", Enum.Font.Oswald },
+	{ "TAILOR 小松", "TAILOR", Enum.Font.Bodoni },
+	{ "RECORDS 夜鷹", "RECORDS", Enum.Font.Bangers },
+	{ "質 PAWN 大黒", "PAWN", Enum.Font.Highway },
+	{ "HOTEL 白鳥", "HOTEL", Enum.Font.Garamond },
+	{ "BILLIARDS 玉", "POOL", Enum.Font.Merriweather },
+	{ "LIQUOR 酒の丸", "LIQUOR", Enum.Font.RobotoCondensed },
+	{ "CAFE 灯台", "CAFE", Enum.Font.Fondamento },
+	{ "BARBER 理容", "BARBER", Enum.Font.Sarpanch },
+	{ "JAZZ BAR 青", "JAZZ", Enum.Font.GrenzeGotisch },
 }
 local brickIndex = 0
 KINDS.brick = {
@@ -2152,15 +2610,17 @@ KINDS.brick = {
 		end
 		fpanel(F, 0, GROUND_FLOOR - 0.6, F.w, 1, 0.5, stone, M.Concrete, 0) -- 石の帯
 		-- 店の名前（色あせた鉄の看板。点いているものもある）
-		lightbox(
-			ctx.model,
-			Vector3.new(sfW, 1.6, 0.4),
-			fcf(F, 0, 8.4, 0.5),
-			shop[1],
-			pick({ Color3.fromRGB(28, 30, 34), Color3.fromRGB(236, 230, 214), Color3.fromRGB(120, 30, 30) }),
-			pick({ Color3.fromRGB(240, 220, 160), Color3.fromRGB(200, 50, 40), Color3.fromRGB(245, 245, 240) }),
-			{ brightness = rand(0.55, 1), dead = chance(0.3) }
-		)
+		local look = {
+			text = shop[1],
+			style = pick({ "letters", "letters", "box", "marquee" }),
+			bg = pick({ Color3.fromRGB(28, 30, 34), Color3.fromRGB(236, 230, 214), Color3.fromRGB(120, 30, 30) }),
+			fg = pick({ Color3.fromRGB(240, 220, 160), Color3.fromRGB(230, 60, 50), Color3.fromRGB(245, 245, 240) }),
+			font = shop[3],
+		}
+		if look.bg == look.fg then
+			look.fg = C.ink
+		end
+		shopSign(F, 0, 8.4, sfW, look, decline)
 		-- 上の階: 縦長の窓がくり返し並ぶ
 		local cols = windowColumns(F.w - 2, 3, 5)
 		local st: WindowStyle = { frame = darker(stone, 0.6), lit = 0.32, weather = 0.8, wall = wall }
@@ -2185,22 +2645,17 @@ KINDS.brick = {
 			local fw = math.min(F.w * 0.5, 10)
 			fireEscape(F, (F.w / 2 - fw / 2 - 1.6) * (chance(0.5) and 1 or -1), fw, levels)
 		end
-		-- 縦の突き出し看板（英語を縦に）
+		-- 1文字ずつの箱が縦に並ぶ看板（ふちを豆電球が流れる）
 		if ctx.floors >= 2 then
-			local accent = pick(NEON_ACCENTS)
-			bladeSign(
+			letterBlade(
 				F,
 				-(F.w / 2 - 1.8),
 				GROUND_FLOOR + 1,
-				math.min(ctx.floors * FLOOR - 2, 14),
 				shop[2],
-				C.signBg,
-				accent,
-				{
-					edge = chance(0.5) and accent or nil,
-					dead = chance(0.2),
-					flicker = chance(0.15),
-				}
+				pick({ C.signBg, Color3.fromRGB(110, 24, 28), Color3.fromRGB(20, 40, 70) }),
+				pick({ Color3.fromRGB(255, 236, 200), Color3.fromRGB(255, 70, 70), Color3.fromRGB(120, 170, 255) }),
+				shop[3],
+				decline
 			)
 		end
 		roofStreaks(F, top - 2, wall, rng:NextInteger(3, 6), 14)
@@ -8854,6 +9309,39 @@ do
 							f.off and (0.04 + math.random() * 0.12)
 							or (math.random() < 0.3 and 0.08 or 1 + math.random() * 5)
 						)
+				end
+			end
+		end
+	end)
+
+	-- 豆電球の看板: 3つおきに順番に明るくなって、光が流れて見える
+	local chasers: { [BasePart]: number } = {}
+	local function trackChase(d: Instance)
+		if d:IsA("BasePart") then
+			local phase = d:GetAttribute("Chase")
+			if typeof(phase) == "number" then
+				chasers[d] = phase
+			end
+		end
+	end
+	task.spawn(function()
+		local mapFolder = workspace:WaitForChild("Map", 30)
+		if not mapFolder then
+			return
+		end
+		for _, d in ipairs(mapFolder:GetDescendants()) do
+			trackChase(d)
+		end
+		mapFolder.DescendantAdded:Connect(trackChase)
+		local step = 0
+		while true do
+			task.wait(0.22)
+			step = (step + 1) % 3
+			for part, phase in pairs(chasers) do
+				if not part.Parent then
+					chasers[part] = nil
+				else
+					part.Transparency = phase == step and 0 or 0.72
 				end
 			end
 		end
