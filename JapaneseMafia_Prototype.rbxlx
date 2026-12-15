@@ -1,0 +1,6247 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4"><Item class="ReplicatedStorage" referent="RBX00000002"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="ModuleScript" referent="RBX00000001"><Properties><string name="Name">MafiaConfig</string><ProtectedString name="Source"><![CDATA[--[[
+	MafiaConfig (ModuleScript)
+	置き場所: ReplicatedStorage > MafiaConfig
+
+	Life as a Japanese Mafia（仮）試作品の設定。
+	お金・階級・店・武器・NPCの強さなど、数字はすべてここで調整できます。
+	サーバーとクライアントの両方から読まれます。
+]]
+
+local Config = {}
+
+--------------------------------------------------------------------------------
+-- テスト用
+--------------------------------------------------------------------------------
+-- 用心棒代を何倍にするか（テストで早く進めるため）。本番は 1 にする
+Config.DEMO_INCOME_MULTIPLIER = 10
+-- 対人戦（プレイヤー同士の攻撃）をありにするか
+Config.PVP_ENABLED = true
+-- ピストルを買える最低階級（設計では 3 = 幹部。テスト用に 1 = 見習いから）
+Config.PISTOL_MIN_RANK = 1
+
+--------------------------------------------------------------------------------
+-- 組（プレイヤー1人 = 1つの組。試作品は事務所の土地が2つ）
+--------------------------------------------------------------------------------
+Config.FAMILIES = {
+	{ name = "Sakurai-gumi", kanji = "桜井組", boss = "桜井", color = Color3.fromRGB(215, 45, 55) },
+	{ name = "Tatsumi-gumi", kanji = "辰巳組", boss = "辰巳", color = Color3.fromRGB(235, 175, 45) },
+}
+-- 敵のNPCの組
+Config.RIVAL = { name = "Kurogane-gumi", kanji = "黒鉄組", boss = "黒鉄", color = Color3.fromRGB(70, 150, 235) }
+
+-- 階級。mentor = その階級に上がるための試練を出す上の人
+-- （mentor.name が nil のときは自分の組の組長の名前になる）
+Config.Ranks = {
+	{ id = "Minarai", kanji = "見習い", mult = 1.0, hq = 1 },
+	{
+		id = "Aniki",
+		kanji = "兄貴分",
+		mult = 1.2,
+		hq = 2,
+		cost = 5000,
+		mentor = {
+			title = "兄貴分",
+			name = "松本",
+			line = "Talk is cheap, kid. Take two shops off those street punks and the family will notice you.",
+		},
+		trial = { kind = "claimShops", count = 2, text = "Take over 2 shops as turf" },
+	},
+	{
+		id = "Kanbu",
+		kanji = "幹部",
+		mult = 1.5,
+		hq = 3,
+		cost = 30000,
+		mentor = {
+			title = "幹部",
+			name = "鬼塚",
+			line = "Turf is nice. Now hit the Kurogane-gumi where it hurts. Crack their safe and bring the money home.",
+		},
+		trial = { kind = "raidVault", count = 1, text = "Steal from the Kurogane-gumi safe" },
+	},
+	{
+		id = "Wakagashira",
+		kanji = "若頭",
+		mult = 2.0,
+		hq = 3,
+		cost = 100000,
+		mentor = {
+			title = "若頭",
+			name = "黒田",
+			line = "You're climbing fast. Come back when the family has more work for you.",
+		},
+		comingSoon = true,
+	},
+	{
+		id = "Kumicho",
+		kanji = "組長",
+		mult = 3.0,
+		hq = 3,
+		cost = 300000,
+		mentor = { title = "組長", name = nil, line = "One day this chair could be yours." },
+		comingSoon = true,
+	},
+}
+
+--------------------------------------------------------------------------------
+-- 店（fee = 1分あたりの用心棒代）
+--------------------------------------------------------------------------------
+Config.ShopTypes = {
+	RamenStall = { name = "Ramen Stall", kanji = "屋台ラーメン", fee = 80, minRank = 1, thugs = 1 },
+	YakitoriStall = { name = "Yakitori Stall", kanji = "焼き鳥", fee = 50, minRank = 1, thugs = 1 },
+	Izakaya = { name = "Izakaya", kanji = "居酒屋", fee = 150, minRank = 2, thugs = 2 },
+}
+-- 用心棒代は何分ぶんまで貯まるか（取りに行かないと止まる）
+Config.FEE_CAP_MINUTES = 10
+-- 他のプレイヤーの縄張りを奪うのにかかる長押し時間（秒）
+Config.TAKEOVER_HOLD = 4
+
+--------------------------------------------------------------------------------
+-- 武器
+--------------------------------------------------------------------------------
+Config.Weapons = {
+	Fists = {
+		name = "Fists",
+		kanji = "素手",
+		melee = true,
+		damage = { 7, 7, 12 }, -- 1発目, 2発目, 3発目（連続技のしめ）
+		range = 5.5,
+		cooldown = 0.38,
+		stagger = 0.35, -- 相手がよろける時間（よろけ中は銃を撃てない）
+		knockback = 3,
+		hint = "Click / tap to punch",
+	},
+	Bokuto = {
+		name = "Bokuto",
+		kanji = "木刀",
+		price = 500,
+		melee = true,
+		damage = { 13, 13, 22 },
+		range = 7.5,
+		cooldown = 0.48,
+		stagger = 0.6,
+		knockback = 5,
+		dash = true, -- 踏み込み（Qキー / スマホはDASHボタン）
+		ownAttr = "OwnsBokuto",
+		hint = "Q: dash in",
+	},
+	Katana = {
+		name = "Katana",
+		kanji = "日本刀",
+		price = 8000,
+		melee = true,
+		damage = { 20, 20, 36 },
+		range = 8.5,
+		cooldown = 0.6,
+		stagger = 0.75,
+		knockback = 6,
+		dash = true,
+		parry = true, -- 受け流し（Fキー / スマホはGUARDボタン）
+		ownAttr = "OwnsKatana",
+		hint = "Q: dash in   F: parry",
+	},
+	Pistol = {
+		name = "Pistol",
+		kanji = "拳銃",
+		price = 20000,
+		melee = false,
+		damage = 15,
+		range = 90,
+		cooldown = 0.35,
+		drawTime = 0.3, -- 構えの時間（1.5秒以上撃っていないと、最初の1発の前にかかる）
+		magazine = 8,
+		reloadTime = 1.4,
+		ammoPrice = 100, -- 1発の値段
+		knockback = 1.5,
+		stagger = 0.15,
+		-- 距離ごとの命中率 { この距離まで, 命中率 }
+		accuracy = { { 30, 0.95 }, { 60, 0.75 }, { 90, 0.5 } },
+		-- 近すぎると狙いにくい（刀の間合いでは刀が強い）
+		closeRange = 8,
+		closeMult = 0.6,
+		gun = true,
+		ownAttr = "OwnsPistol",
+		magAttr = "Mag",
+		ammoAttr = "Ammo",
+		hint = "R: reload",
+	},
+	Revolver = {
+		name = "Revolver",
+		kanji = "リボルバー",
+		price = 50000,
+		melee = false,
+		damage = 34,
+		range = 100,
+		cooldown = 0.8,
+		drawTime = 0.35,
+		magazine = 6,
+		reloadTime = 2.2,
+		ammoPrice = 250,
+		knockback = 4,
+		stagger = 0.45,
+		accuracy = { { 35, 0.95 }, { 70, 0.8 }, { 100, 0.55 } },
+		closeRange = 8,
+		closeMult = 0.6,
+		gun = true,
+		ownAttr = "OwnsRevolver",
+		magAttr = "RMag",
+		ammoAttr = "RAmmo",
+		hint = "R: reload   (heavy hits)",
+	},
+}
+-- 受け流し（日本刀）
+Config.PARRY_WINDOW = 0.45 -- 押してからこの秒数の間に殴られると受け流す
+Config.PARRY_COOLDOWN = 1.2
+Config.PARRY_STAGGER = 1.3 -- 受け流された相手がよろける時間
+Config.DASH_COOLDOWN = 2.5
+Config.DASH_SPEED = 85
+Config.COMBO_RESET = 0.9 -- この秒数あくと連続技が1発目に戻る
+
+--------------------------------------------------------------------------------
+-- 店で買える物
+--------------------------------------------------------------------------------
+Config.Items = {
+	Bokuto = {
+		name = "Bokuto",
+		kanji = "木刀",
+		price = Config.Weapons.Bokuto.price,
+		grants = "Bokuto",
+		desc = "Fast 3-hit combo. Q to dash in.",
+	},
+	Katana = {
+		name = "Katana",
+		kanji = "日本刀",
+		price = Config.Weapons.Katana.price,
+		grants = "Katana",
+		minRank = 2,
+		desc = "Heavy cuts. F to parry a blow and stagger the attacker.",
+	},
+	Pistol = {
+		name = "Pistol",
+		kanji = "拳銃",
+		price = Config.Weapons.Pistol.price,
+		grants = "Pistol",
+		minRank = Config.PISTOL_MIN_RANK,
+		desc = "Strong at range, weak up close. Comes with 1 magazine.",
+	},
+	Ammo10 = {
+		name = "Ammo x10",
+		kanji = "弾 ×10",
+		price = Config.Weapons.Pistol.ammoPrice * 10,
+		ammoFor = "Pistol",
+		count = 10,
+		desc = "Pistol rounds. Every shot costs money. Lost when you die.",
+	},
+	Revolver = {
+		name = "Revolver",
+		kanji = "リボルバー",
+		price = Config.Weapons.Revolver.price,
+		grants = "Revolver",
+		minRank = 3,
+		desc = "Slow, loud, hits hard. Comes with 1 cylinder.",
+	},
+	RevAmmo6 = {
+		name = "Rounds x6",
+		kanji = "弾 ×6",
+		price = Config.Weapons.Revolver.ammoPrice * 6,
+		ammoFor = "Revolver",
+		count = 6,
+		desc = "Revolver rounds. Lost when you die.",
+	},
+}
+Config.Catalogs = {
+	antique = { title = "Antique Shop", kanji = "骨董屋", items = { "Bokuto", "Katana" } },
+	black = {
+		title = "Black Market Dealer",
+		kanji = "闇の武器商人",
+		items = { "Pistol", "Ammo10", "Revolver", "RevAmmo6" },
+	},
+}
+
+--------------------------------------------------------------------------------
+-- NPC
+--------------------------------------------------------------------------------
+Config.NPC = {
+	Thug = { hp = 45, damage = 6, cooldown = 1.3, speed = 13, aggro = 22, leash = 45, reward = 150 },
+	Guard = { hp = 70, damage = 8, cooldown = 1.2, speed = 14, aggro = 30, leash = 55, reward = 250 },
+	Raider = { hp = 60, damage = 7, cooldown = 1.2, speed = 15, aggro = 14, leash = 999, reward = 300 },
+	-- 子分（自分についてきて一緒に戦う）
+	Henchman = { hp = 90, damage = 7, cooldown = 1.1, speed = 18, aggro = 16, leash = 40, reward = 120 },
+}
+Config.HENCHMAN_COST = 2500 -- 1人雇う値段
+Config.HENCHMAN_MAX = { 0, 1, 2, 3, 3 } -- 階級ごとの最大人数（見習いは0）
+Config.HENCHMAN_RESPAWN = 30 -- やられた子分が事務所に戻ってくるまで（秒）
+Config.THUG_RESPAWN = 25 -- 縄張りでない店のチンピラが戻ってくるまで（秒）
+Config.GUARD_RESPAWN = 45
+Config.RIVAL_GUARDS = 3
+
+--------------------------------------------------------------------------------
+-- 突撃（NPCの組の金庫を奪う／自分の事務所が襲われる）
+--------------------------------------------------------------------------------
+Config.RIVAL_VAULT_LOOT = 4000 -- 奪える金額（階級の倍率がかかる）
+Config.RIVAL_VAULT_COOLDOWN = 180 -- 金庫がまた満タンになるまで（秒）
+Config.CRACK_TIME = 3 -- 金庫をこじ開けるのにかかる時間
+Config.CARRY_WALKSPEED = 12 -- 金を担いでいる間の速さ
+
+Config.RAID_FIRST_DELAY = { 150, 210 } -- 最初の突撃が来るまで（秒、この間のランダム）
+Config.RAID_INTERVAL = { 240, 360 } -- 2回目以降
+Config.RAID_WARNING = 12 -- 警報が鳴ってから来るまで（秒）
+Config.RAID_RAIDERS = 2
+Config.RAID_TIMEOUT = 120 -- この秒数で突撃班は帰る
+Config.RAID_STEAL_TIME = 4 -- 金庫の前に何秒いられると盗まれるか
+Config.RAID_STEAL_RATIO = 0.1 -- 盗まれる割合
+Config.RAID_DEFEND_REWARD = 500
+
+--------------------------------------------------------------------------------
+-- その他
+--------------------------------------------------------------------------------
+-- セーブ（お金・階級・武器・実績・子分の数）。Studioで試すときは
+-- 「Game Settings > Security > Enable Studio Access to API Services」をオンにすると保存される
+Config.SAVE_ENABLED = true
+Config.SAVE_KEY = "MafiaProto_v1" -- 変えると全員のデータがリセットされる
+Config.AUTOSAVE_INTERVAL = 60
+Config.START_MONEY = 300
+Config.RESPAWN_TIME = 4
+Config.SAFE_ZONE_Z = 2 -- これより北（駅前広場）は安全地帯
+
+-- 効果音（Robloxに最初から入っている音。好きな音のIDに差し替えてOK）
+Config.Sounds = {
+	swing = "rbxasset://sounds/swordslash.wav",
+	hit = "rbxasset://sounds/swordlunge.wav",
+	gun = "rbxasset://sounds/Rocket shot.wav",
+	draw = "rbxasset://sounds/unsheath.wav",
+	reload = "rbxasset://sounds/clickfast.wav",
+	cash = "rbxasset://sounds/electronicpingshort.wav",
+	alarm = "rbxasset://sounds/electronicpingshort.wav",
+	ui = "rbxasset://sounds/button.wav",
+	ko = "rbxasset://sounds/uuhhh.mp3",
+}
+
+--------------------------------------------------------------------------------
+-- 画面の文字（日本語にしたいときはここを書き換える）
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+-- 盃（同盟）: 2つの組まで。裏切ると「裏切り者」の肩書きがつく
+--------------------------------------------------------------------------------
+Config.ALLY_INVITE_TIME = 15 -- 返事を待つ秒数
+Config.ALLY_JOINT_RANGE = 45 -- 金庫破りのとき、兄弟分がこの距離にいれば合同の仕事
+Config.ALLY_JOINT_BONUS = 0.3 -- 合同の仕事は取り分 +30%（兄弟分にも30%）
+Config.TRAITOR_TIME = 600 -- 裏切り者の肩書きが消えるまで（秒）
+Config.ALLY_REFORM_COOLDOWN = 180 -- 裏切った人が次に盃を交わせるまで（秒）
+
+--------------------------------------------------------------------------------
+-- 街のイベント（数分ごとにどれかが起きる）
+--------------------------------------------------------------------------------
+Config.EVENT_FIRST = { 240, 330 } -- 最初のイベントまで（秒）
+Config.EVENT_INTERVAL = { 300, 450 } -- その後の間隔
+Config.Events = {
+	Festival = {
+		kanji = "祭",
+		title = "MATSURI",
+		desc = "Festival night! Protection money ×2.",
+		time = 90,
+		mult = 2,
+	},
+	BlackSale = {
+		kanji = "闇市",
+		title = "BLACK MARKET SALE",
+		desc = "Ammo is half price at the dealer.",
+		time = 120,
+		mult = 0.5,
+	},
+	ShopRaid = {
+		kanji = "殴込",
+		title = "KUROGANE ATTACK",
+		desc = "The Kurogane-gumi are coming for %s's turf: %s!",
+		time = 100, -- この時間で引き上げる
+		raiders = 3,
+		hold = 12, -- 店の前にこの秒数いられると縄張りを取られる
+		reward = 800,
+		minRank = 2, -- 見習い（階級1）の縄張りは狙われない
+	},
+}
+
+Config.Text = {
+	money = "¥%s",
+	nextGoal = "Next: %s",
+	collect = "Collect",
+	claim = "Claim turf",
+	takeOver = "Take over turf",
+	talk = "Talk",
+	browse = "Browse",
+	crack = "Crack safe",
+	stash = "Stash loot",
+	promote = "Get promoted  (¥%s)",
+	raidWarning = "RAID INCOMING  %d",
+	raidStarted = "The Kurogane-gumi are here! Protect your safe!",
+	raidDefended = "Raid repelled! +¥%s",
+	raidStolen = "They stole ¥%s from your safe...",
+	raidLeft = "The raiders gave up and left.",
+	promoted = "PROMOTED",
+	turfTaken = "%s is now your turf!",
+	turfLost = "%s was taken by %s!",
+	noTurf = "No one's turf",
+	thugsFirst = "Beat the thugs first.",
+	rankTooLow = "You need to be %s for this.",
+	notEnoughMoney = "Not enough money.",
+	lootTaken = "You grabbed ¥%s! Bring it back to your office safe!",
+	lootStashed = "Stashed ¥%s!",
+	lootLost = "You dropped the loot...",
+	carrying = "Carry the loot (¥%s) to your office safe!",
+	ammoLost = "You lost your ammo.",
+	safeEmpty = "The safe is empty. Come back in %ds.",
+	noShootHere = "You can't shoot here.",
+	outOfAmmo = "Out of ammo. The black market dealer in the alley sells more.",
+	comingSoon = "Not in this prototype yet.",
+	noPlot = "All offices are taken. You're a guest for now.",
+	safeZone = "SAFE ZONE",
+	offerSakazuki = "Offer Sakazuki",
+	sakazukiSent = "You offered the sakazuki to %s.",
+	sakazukiDeclined = "%s declined the sakazuki.",
+	sakazukiFormed = "%s and %s shared the sakazuki. They are sworn brothers now.",
+	sakazukiBroken = "%s broke the sakazuki with %s!",
+	betrayed = "%s betrayed you! The sakazuki is broken.",
+	allyTurf = "That's your sworn brother's turf.",
+	allyRaid = "Your sworn brother's office (%s) is being raided!",
+	allyLeft = "Your sworn brother left the city.",
+	jointJob = "Joint job with %s: +%d%%!",
+	allyShare = "Your sworn brother %s pulled a job: +¥%s",
+	cantAllyYet = "Nobody trusts a traitor yet. Wait %ds.",
+	alreadyAllied = "Already has a sworn brother.",
+	needFamily = "Both of you need your own family first.",
+	traitor = "裏切り者",
+	recruit = "Recruit kobun",
+	recruited = "A new kobun joined you. (%d/%d)",
+	henchFull = "You can't lead more kobun at your rank. (%d/%d)",
+	henchLocked = "Become 兄貴分 (Aniki) to lead kobun.",
+	henchDown = "Your kobun went down. He'll be back at the office in %ds.",
+	shopRaidDefended = "You drove them off %s! +¥%s",
+	shopRaidLost = "The Kurogane-gumi took %s from you...",
+	shopRaidLeft = "The Kurogane-gumi gave up on %s.",
+	shopUnderAttack = "%s is under attack! Defend it!",
+}
+
+--------------------------------------------------------------------------------
+-- 共通の計算（サーバーとクライアントで同じ結果にするため、ここに置く）
+--------------------------------------------------------------------------------
+function Config.IsSafeZone(pos)
+	return pos.Z > Config.SAFE_ZONE_Z
+end
+
+-- 距離から命中率を返す（射程外は 0）
+function Config.Accuracy(dist, weapon)
+	for _, step in ipairs((weapon or Config.Weapons.Pistol).accuracy) do
+		if dist <= step[1] then
+			return step[2]
+		end
+	end
+	return 0
+end
+
+-- 12345 → "12,345"
+function Config.FormatMoney(n)
+	n = math.floor(n or 0)
+	local s = tostring(math.abs(n))
+	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	if out:sub(1, 1) == "," then
+		out = out:sub(2)
+	end
+	return (n < 0 and "-" or "") .. out
+end
+
+-- 試練の進み具合 → 今の数, 必要な数
+function Config.TrialProgress(rankDef, stats)
+	if not rankDef or not rankDef.trial then
+		return 0, 0
+	end
+	local trial = rankDef.trial
+	local have = 0
+	if trial.kind == "claimShops" then
+		have = stats.turf or 0
+	elseif trial.kind == "raidVault" then
+		have = stats.raids or 0
+	end
+	return math.min(have, trial.count), trial.count
+end
+
+-- 画面に出す「次にやること」
+function Config.NextGoal(rank, stats)
+	local nextRank = Config.Ranks[rank + 1]
+	if not nextRank then
+		return "You run the family."
+	end
+	if nextRank.comingSoon then
+		return "More ranks are coming in the full game."
+	end
+	local have, need = Config.TrialProgress(nextRank, stats)
+	if have < need then
+		return string.format("%s (%d/%d)", nextRank.trial.text, have, need)
+	end
+	if (stats.money or 0) < nextRank.cost then
+		return string.format("Save ¥%s for your promotion", Config.FormatMoney(nextRank.cost))
+	end
+	return "Talk to your superior at the office to get promoted!"
+end
+
+return Config
+]]></ProtectedString></Properties></Item></Item><Item class="ServerScriptService" referent="RBX00000005"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="ModuleScript" referent="RBX00000003"><Properties><string name="Name">MafiaWorld</string><ProtectedString name="Source"><![CDATA[--[[
+	MafiaWorld (ModuleScript)
+	置き場所: ServerScriptService > MafiaWorld
+
+	マップをスクリプトで組み立てます（新宿がモデルの架空の街）。
+	  ・駅前広場（安全地帯）  新町駅 / 新町大ガード
+	  ・歓楽町一番街のゲート → ネオン通り（南へ約220スタッド）
+	  ・東へ抜ける路地「懐かし横丁」 / 突き当たりに骨董屋と闇の武器商人
+	  ・西側に事務所の土地が2つ、東側に敵の組「黒鉄組」の本部
+	  ・遠景のランドマーク: 新都庁 / 繭の塔 / 時計塔ビル / 歓楽町タワー
+
+	座標: 北 = +Z（駅）、南 = -Z（通りの奥）、西 = -X、東 = +X
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
+
+local World = {}
+
+-- レイアウト
+local FRONT = 18 -- 通り側の建物の正面（x = ±18）
+local WEST_BACK = -62
+local EAST_BACK = 95
+local SOUTH_END = -220
+local ALLEY_Z = -110
+local ALLEY_HALF = 6
+
+local rng = Random.new(20261214)
+local map -- Folder
+
+local C = {
+	asphalt = Color3.fromRGB(36, 36, 42),
+	sidewalk = Color3.fromRGB(82, 80, 86),
+	plaza = Color3.fromRGB(96, 94, 100),
+	lot = Color3.fromRGB(58, 58, 62),
+	line = Color3.fromRGB(205, 205, 195),
+	wood = Color3.fromRGB(120, 80, 48),
+	darkWood = Color3.fromRGB(58, 38, 26),
+	paleWood = Color3.fromRGB(205, 175, 125),
+	tatami = Color3.fromRGB(176, 166, 110),
+	steel = Color3.fromRGB(40, 40, 46),
+	gold = Color3.fromRGB(212, 175, 70),
+	cream = Color3.fromRGB(238, 230, 208),
+	ink = Color3.fromRGB(20, 18, 18),
+	signBg = Color3.fromRGB(18, 18, 24),
+	lantern = Color3.fromRGB(235, 50, 45),
+	warm = Color3.fromRGB(255, 205, 140),
+}
+
+local BUILDING_COLORS = {
+	Color3.fromRGB(46, 46, 54),
+	Color3.fromRGB(60, 54, 52),
+	Color3.fromRGB(40, 44, 56),
+	Color3.fromRGB(64, 62, 60),
+	Color3.fromRGB(34, 34, 40),
+	Color3.fromRGB(70, 60, 66),
+}
+local NEON_COLORS = {
+	Color3.fromRGB(255, 60, 110),
+	Color3.fromRGB(60, 200, 255),
+	Color3.fromRGB(255, 190, 50),
+	Color3.fromRGB(170, 90, 255),
+	Color3.fromRGB(90, 255, 160),
+	Color3.fromRGB(255, 120, 40),
+}
+-- 店の看板（架空の店。実在のブランドは使わない）
+local SIGN_WORDS = {
+	"カラオケ",
+	"焼肉",
+	"寿司",
+	"中華",
+	"喫茶",
+	"BAR",
+	"酒場",
+	"串カツ",
+	"天ぷら",
+	"牛丼",
+	"蕎麦",
+	"鉄板焼",
+	"占い",
+	"古着",
+	"ダーツ",
+	"漫画喫茶",
+	"餃子",
+	"おでん",
+	"スナック",
+	"KARAOKE",
+}
+local signIndex = 0
+local function nextSignWord()
+	signIndex = signIndex % #SIGN_WORDS + 1
+	return SIGN_WORDS[signIndex]
+end
+
+--------------------------------------------------------------------------------
+-- 部品を作る小道具
+--------------------------------------------------------------------------------
+local function box(parent, size, cf, color, material, name)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	if name then
+		p.Name = name
+	end
+	p.Parent = parent
+	return p
+end
+
+-- 当たり判定なし・影なしの飾り
+local function deco(p)
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	return p
+end
+
+local function neon(parent, size, cf, color, name)
+	return deco(box(parent, size, cf, color, Enum.Material.Neon, name))
+end
+
+-- 円柱（軸は cf の X 方向）
+local function cylinder(parent, length, diameter, cf, color, material)
+	local p = Instance.new("Part")
+	p.Shape = Enum.PartType.Cylinder
+	p.Anchored = true
+	p.Size = Vector3.new(length, diameter, diameter)
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local UPRIGHT = CFrame.Angles(0, 0, math.pi / 2) -- 円柱を縦にする
+
+local function light(parent, range, brightness, color)
+	local l = Instance.new("PointLight")
+	l.Range = range
+	l.Brightness = brightness
+	l.Color = color or C.warm
+	l.Shadows = false
+	l.Parent = parent
+	return l
+end
+
+-- 縦書きにする（1文字ずつ改行）
+local function vertical(s)
+	local chars = {}
+	for _, code in utf8.codes(s) do
+		table.insert(chars, utf8.char(code))
+	end
+	return table.concat(chars, "\n")
+end
+
+-- 部品の面に文字を貼る（光る看板）
+local function label(p, face, text, color, opts)
+	opts = opts or {}
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = face
+	sg.LightInfluence = opts.lit and 1 or 0
+	sg.Brightness = opts.brightness or 1.6
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = opts.pps or 30
+	local t = Instance.new("TextLabel")
+	local pad = opts.pad or 0.06
+	t.Size = UDim2.fromScale(1 - pad * 2, 1 - pad * 2)
+	t.Position = UDim2.fromScale(pad, pad)
+	t.BackgroundTransparency = 1
+	t.Text = opts.vertical and vertical(text) or text
+	t.TextScaled = true
+	t.Font = opts.font or Enum.Font.GothamBlack
+	t.TextColor3 = color
+	t.TextStrokeColor3 = opts.stroke or Color3.new(0, 0, 0)
+	t.TextStrokeTransparency = opts.strokeT or 0.5
+	t.LineHeight = opts.vertical and 0.9 or 1
+	t.Parent = sg
+	sg.Parent = p
+	return sg, t
+end
+
+--------------------------------------------------------------------------------
+-- 夜の雰囲気
+--------------------------------------------------------------------------------
+local function setupLighting()
+	for _, c in ipairs(Lighting:GetChildren()) do
+		if c:IsA("Atmosphere") or c:IsA("BloomEffect") or c:IsA("ColorCorrectionEffect") or c:IsA("SunRaysEffect") then
+			c:Destroy()
+		end
+	end
+	Lighting.ClockTime = 22
+	Lighting.Brightness = 1.2
+	Lighting.Ambient = Color3.fromRGB(38, 36, 52)
+	Lighting.OutdoorAmbient = Color3.fromRGB(70, 66, 96)
+	Lighting.EnvironmentDiffuseScale = 0.4
+	Lighting.EnvironmentSpecularScale = 0.8
+	Lighting.GlobalShadows = true
+
+	local atmo = Instance.new("Atmosphere")
+	atmo.Density = 0.24 -- 濃すぎると遠くの目印のビルが見えない
+	atmo.Offset = 0.05
+	atmo.Color = Color3.fromRGB(95, 75, 125)
+	atmo.Decay = Color3.fromRGB(45, 30, 75)
+	atmo.Glare = 0
+	atmo.Haze = 1.2
+	atmo.Parent = Lighting
+
+	local bloom = Instance.new("BloomEffect")
+	bloom.Intensity = 0.8
+	bloom.Size = 28
+	bloom.Threshold = 1.2
+	bloom.Parent = Lighting
+
+	local cc = Instance.new("ColorCorrectionEffect")
+	cc.Contrast = 0.12
+	cc.Saturation = 0.12
+	cc.TintColor = Color3.fromRGB(240, 235, 255)
+	cc.Parent = Lighting
+end
+
+--------------------------------------------------------------------------------
+-- 通りの建物
+--------------------------------------------------------------------------------
+-- side: -1 = 西側（正面は +X 向き）, 1 = 東側（正面は -X 向き）
+local function buildBuilding(side, zA, zB, opts)
+	opts = opts or {}
+	local width = zA - zB
+	local cz = (zA + zB) / 2
+	local frontX = side * FRONT
+	local backX = side == -1 and WEST_BACK or EAST_BACK
+	local depth = math.abs(backX - frontX)
+	local cx = (frontX + backX) / 2
+	local height = opts.height or rng:NextInteger(22, 64)
+	local color = BUILDING_COLORS[rng:NextInteger(1, #BUILDING_COLORS)]
+	local mat = rng:NextNumber() < 0.5 and Enum.Material.Concrete or Enum.Material.SmoothPlastic
+
+	local model = Instance.new("Model")
+	model.Name = "Building"
+	model.Parent = map
+	box(model, Vector3.new(depth, height, width), CFrame.new(cx, height / 2, cz), color, mat)
+
+	local streetFace = side == -1 and Enum.NormalId.Right or Enum.NormalId.Left
+	local function facadeX(thickness)
+		return frontX - side * thickness / 2
+	end
+	local accent = NEON_COLORS[rng:NextInteger(1, #NEON_COLORS)]
+
+	-- 1階の店の明かり
+	local glow = Color3.fromRGB(rng:NextInteger(150, 200), rng:NextInteger(110, 150), rng:NextInteger(70, 110))
+	neon(model, Vector3.new(0.3, 5, width * 0.7), CFrame.new(facadeX(0.3), 3, cz), glow)
+
+	-- 店の横長の看板
+	local signW = width * 0.8
+	local sign = deco(box(model, Vector3.new(0.6, 3, signW), CFrame.new(facadeX(0.6), 7.6, cz), C.signBg))
+	label(sign, streetFace, opts.word or nextSignWord(), accent, { brightness = 2 })
+
+	-- 縦看板（通りに突き出している）
+	if height > 24 then
+		local h = math.min(height - 14, 18)
+		local sz = cz + width * 0.28
+		local vs = deco(box(model, Vector3.new(3.4, h, 0.6), CFrame.new(frontX - side * 1.9, 11 + h / 2, sz), C.signBg))
+		local word = nextSignWord()
+		label(vs, Enum.NormalId.Front, word, accent, { vertical = true, brightness = 2.2 })
+		label(vs, Enum.NormalId.Back, word, accent, { vertical = true, brightness = 2.2 })
+		neon(model, Vector3.new(0.25, h, 0.7), CFrame.new(frontX - side * 3.65, 11 + h / 2, sz), accent)
+	end
+
+	-- 上の階の窓明かり
+	local y = 15
+	while y < height - 3 do
+		if rng:NextNumber() < 0.7 then
+			local wc = rng:NextNumber() < 0.5 and Color3.fromRGB(95, 110, 140) or Color3.fromRGB(140, 115, 85)
+			neon(model, Vector3.new(0.2, 1.2, width * rng:NextNumber(0.4, 0.8)), CFrame.new(facadeX(0.2), y, cz), wc)
+		end
+		y += 7
+	end
+
+	-- 屋上の看板（たまに）
+	if rng:NextNumber() < 0.3 then
+		local rb = deco(
+			box(model, Vector3.new(0.6, 6, width * 0.7), CFrame.new(frontX - side * 4, height + 3.5, cz), C.signBg)
+		)
+		label(rb, streetFace, nextSignWord(), NEON_COLORS[rng:NextInteger(1, #NEON_COLORS)], { brightness = 2.4 })
+	end
+	return model
+end
+
+local function buildRow(side, zStart, zEnd)
+	local z = zStart
+	while z > zEnd + 0.5 do
+		local w = rng:NextInteger(14, 24)
+		if z - w < zEnd + 8 then
+			w = z - zEnd
+		end
+		buildBuilding(side, z, z - w)
+		z -= w
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 屋台
+--------------------------------------------------------------------------------
+-- origin: 屋台の中心（地面の高さ）。origin の -Z 側がお客さんの側
+local function buildStall(origin, kanji, kind)
+	local m = Instance.new("Model")
+	m.Name = "Stall_" .. kind
+	m.Parent = map
+	local function L(x, y, z)
+		return origin * CFrame.new(x, y, z)
+	end
+	local counter = box(m, Vector3.new(6, 3, 2.2), L(0, 1.5, 0), C.wood, Enum.Material.Wood, "Counter")
+	box(m, Vector3.new(6.4, 0.2, 2.8), L(0, 3.1, -0.2), C.darkWood, Enum.Material.Wood)
+	for _, x in ipairs({ -3, 3 }) do
+		for _, z in ipairs({ -1.3, 1.3 }) do
+			deco(box(m, Vector3.new(0.25, 4.4, 0.25), L(x, 5.2, z), C.darkWood, Enum.Material.Wood))
+		end
+	end
+	deco(box(m, Vector3.new(7.2, 0.35, 3.8), L(0, 7.5, 0), Color3.fromRGB(165, 30, 32), Enum.Material.Fabric))
+	-- のれん
+	local noren =
+		deco(box(m, Vector3.new(6.2, 1.5, 0.08), L(0, 6.5, -1.45), Color3.fromRGB(25, 30, 62), Enum.Material.Fabric))
+	label(noren, Enum.NormalId.Front, kanji, Color3.fromRGB(245, 240, 230), { brightness = 1.2 })
+	-- ちょうちん
+	local lan = deco(cylinder(m, 1.3, 1.1, L(3.4, 6.1, -1.6) * UPRIGHT, C.lantern, Enum.Material.Neon))
+	light(lan, 16, 1.4, Color3.fromRGB(255, 150, 90))
+	-- 椅子
+	for _, x in ipairs({ -1.8, 0, 1.8 }) do
+		deco(cylinder(m, 1.6, 0.9, L(x, 0.8, -2.0) * UPRIGHT, Color3.fromRGB(150, 30, 30)))
+	end
+	if kind == "ramen" then
+		deco(cylinder(m, 1, 1.3, L(-1.8, 3.7, 0.3) * UPRIGHT, Color3.fromRGB(180, 180, 185), Enum.Material.Metal))
+	else
+		deco(box(m, Vector3.new(2.4, 0.4, 0.8), L(1.2, 3.4, 0.3), C.ink, Enum.Material.Metal))
+		neon(m, Vector3.new(2.2, 0.08, 0.6), L(1.2, 3.62, 0.3), Color3.fromRGB(255, 110, 30))
+	end
+	return m, counter
+end
+
+--------------------------------------------------------------------------------
+-- 縄張りの旗（のぼり）
+--------------------------------------------------------------------------------
+function World.makeFlag(cf, family)
+	local m = Instance.new("Model")
+	m.Name = "TurfFlag"
+	m.Parent = map
+	deco(box(m, Vector3.new(0.22, 9, 0.22), cf * CFrame.new(0, 4.5, 0), C.darkWood, Enum.Material.Wood))
+	deco(box(m, Vector3.new(1.9, 0.12, 0.12), cf * CFrame.new(1, 8.8, 0), C.darkWood, Enum.Material.Wood))
+	local banner =
+		deco(box(m, Vector3.new(1.8, 6.2, 0.08), cf * CFrame.new(1, 5.6, 0), family.color, Enum.Material.Fabric))
+	label(banner, Enum.NormalId.Front, family.kanji, Color3.new(1, 1, 1), { vertical = true, brightness = 1.4 })
+	label(banner, Enum.NormalId.Back, family.kanji, Color3.new(1, 1, 1), { vertical = true, brightness = 1.4 })
+	return m
+end
+
+--------------------------------------------------------------------------------
+-- 事務所（階級が上がるたびに大きくなる）
+--------------------------------------------------------------------------------
+-- W = 幅, D = 奥行き, H = 1階の高さ, T = 建物全体の高さ
+local HQ_LEVELS = {
+	{
+		W = 16,
+		D = 13,
+		H = 9,
+		T = 9,
+		wall = C.wood,
+		wallMat = Enum.Material.Wood,
+		floor = C.tatami,
+		floorMat = Enum.Material.Fabric,
+	},
+	{
+		W = 22,
+		D = 17,
+		H = 11,
+		T = 26,
+		wall = Color3.fromRGB(88, 86, 90),
+		wallMat = Enum.Material.Concrete,
+		floor = Color3.fromRGB(92, 64, 44),
+		floorMat = Enum.Material.WoodPlanks,
+	},
+	{
+		W = 28,
+		D = 21,
+		H = 12,
+		T = 36,
+		wall = Color3.fromRGB(64, 62, 66),
+		wallMat = Enum.Material.Concrete,
+		floor = Color3.fromRGB(80, 55, 38),
+		floorMat = Enum.Material.WoodPlanks,
+	},
+	{
+		W = 30,
+		D = 24,
+		H = 12,
+		T = 46,
+		wall = Color3.fromRGB(28, 28, 32),
+		wallMat = Enum.Material.SmoothPlastic,
+		floor = Color3.fromRGB(40, 40, 46),
+		floorMat = Enum.Material.Marble,
+	},
+}
+
+-- origin: 入口の真ん中（地面）。origin の +Z が建物の奥、-Z が通り側
+function World.buildHQ(origin, level, family, name, opts)
+	opts = opts or {}
+	local spec = HQ_LEVELS[math.clamp(level, 1, #HQ_LEVELS)]
+	local W, D, H, T = spec.W, spec.D, spec.H, spec.T
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = map
+	local function L(x, y, z)
+		return origin * CFrame.new(x, y, z)
+	end
+
+	-- 床・壁
+	box(m, Vector3.new(W, 0.4, D), L(0, 0.2, D / 2), spec.floor, spec.floorMat, "Floor")
+	box(m, Vector3.new(W, H, 1), L(0, H / 2, D - 0.5), spec.wall, spec.wallMat)
+	box(m, Vector3.new(1, H, D), L(-(W / 2 - 0.5), H / 2, D / 2), spec.wall, spec.wallMat)
+	box(m, Vector3.new(1, H, D), L(W / 2 - 0.5, H / 2, D / 2), spec.wall, spec.wallMat)
+	local doorW = 7
+	local sideW = (W - doorW) / 2
+	for _, s in ipairs({ -1, 1 }) do
+		box(m, Vector3.new(sideW, H, 1), L(s * (doorW / 2 + sideW / 2), H / 2, 0.5), spec.wall, spec.wallMat)
+	end
+	box(m, Vector3.new(doorW, H - 8, 1), L(0, 8 + (H - 8) / 2, 0.5), spec.wall, spec.wallMat)
+
+	-- 天井・上の階
+	if T > H then
+		local upper = box(m, Vector3.new(W, T - H, D), L(0, H + (T - H) / 2, D / 2), spec.wall, spec.wallMat)
+		upper.Name = "UpperFloors"
+		-- 窓
+		local y = H + 4
+		while y < T - 2 do
+			neon(m, Vector3.new(W * 0.55, 1.3, 0.2), L(-W * 0.14, y, -0.1), Color3.fromRGB(125, 110, 85))
+			y += 8
+		end
+		-- 縦の大看板（組の名前）
+		local vh = T - H - 4
+		local vs = deco(box(m, Vector3.new(3.6, vh, 0.6), L(W / 2 - 2.6, H + 2 + vh / 2, -0.4), C.signBg))
+		label(
+			vs,
+			Enum.NormalId.Front,
+			family.kanji,
+			family.color,
+			{ vertical = true, brightness = 2.6, font = Enum.Font.Antique }
+		)
+		neon(m, Vector3.new(0.25, vh, 0.7), L(W / 2 - 0.7, H + 2 + vh / 2, -0.4), family.color)
+	else
+		-- 長屋の瓦屋根
+		box(m, Vector3.new(W + 2, 0.6, D + 2), L(0, H + 0.3, D / 2), Color3.fromRGB(48, 44, 46), Enum.Material.Slate)
+		box(m, Vector3.new(W + 2, 1.2, 2), L(0, H + 1.2, D / 2), Color3.fromRGB(38, 34, 36), Enum.Material.Slate)
+	end
+
+	-- 部屋の明かり
+	local lamp = neon(m, Vector3.new(2.2, 0.2, 2.2), L(0, H - 0.15, D / 2), C.warm)
+	light(lamp, 28, 1.1, C.warm)
+
+	-- 掛け軸（組の名前）
+	local scroll = deco(box(m, Vector3.new(2.6, 6.2, 0.1), L(0, 4.9, D - 1.06), C.cream, Enum.Material.Fabric))
+	label(scroll, Enum.NormalId.Front, family.kanji, C.ink, {
+		vertical = true,
+		font = Enum.Font.Antique,
+		lit = true,
+		strokeT = 1,
+		pad = 0.12,
+	})
+	for _, y in ipairs({ 8.05, 1.75 }) do
+		deco(cylinder(m, 3, 0.25, L(0, y, D - 1.12), C.darkWood, Enum.Material.Wood))
+	end
+
+	-- 机
+	box(m, Vector3.new(6, 2.4, 2.4), L(-W / 2 + 5, 1.6, D - 5), C.darkWood, Enum.Material.Wood)
+
+	-- 金庫
+	local vault =
+		box(m, Vector3.new(3.4, 4.2, 3), L(W / 2 - 3, 2.5, D - 3), C.steel, Enum.Material.DiamondPlate, "Vault")
+	deco(
+		cylinder(m, 0.3, 1.3, L(W / 2 - 3, 3, D - 4.6) * CFrame.Angles(0, math.pi / 2, 0), C.gold, Enum.Material.Metal)
+	)
+	deco(box(m, Vector3.new(0.2, 1.2, 0.2), L(W / 2 - 2.1, 2.3, D - 4.6), C.gold, Enum.Material.Metal))
+
+	-- 入口の木の看板とちょうちん
+	local plankY = math.min(H - 0.8, 9.5)
+	local plank =
+		deco(box(m, Vector3.new(math.min(W - 4, 9), 1.4, 0.3), L(0, plankY, -0.2), C.paleWood, Enum.Material.Wood))
+	label(plank, Enum.NormalId.Front, family.kanji, C.ink, { font = Enum.Font.Antique, lit = true, strokeT = 1 })
+	for i, s in ipairs({ -1, 1 }) do
+		local lan =
+			deco(cylinder(m, 2, 1.4, L(s * (doorW / 2 + 1.2), 6, -0.8) * UPRIGHT, family.color, Enum.Material.Neon))
+		if i == 1 then
+			light(lan, 18, 1.2, family.color)
+		end
+	end
+
+	local result = {
+		model = m,
+		vault = vault,
+		level = level,
+		doorOut = L(0, 0, -3).Position,
+		inside = L(0, 0, 4).Position,
+		vaultApproach = L(W / 2 - 3, 0, D - 6.5).Position,
+		npc = {
+			mentor = L(-W / 2 + 5, 0.4, D - 2.4),
+			boss = L(0, 0.4, D - 2.6),
+			guard = L(W / 2 - 4, 0.4, 4),
+			door1 = L(-5, 0, -3),
+			door2 = L(5, 0, -3),
+			inner = L(W / 2 - 7, 0.4, D - 5),
+		},
+	}
+
+	if opts.spawn then
+		local sp = Instance.new("SpawnLocation")
+		sp.Name = "HQSpawn"
+		sp.Anchored = true
+		sp.Size = Vector3.new(4, 0.2, 4)
+		sp.CFrame = L(0, 0.5, 4)
+		sp.Transparency = 1
+		sp.CanCollide = false
+		sp.CanQuery = false
+		sp.Duration = 3
+		sp.Neutral = true
+		sp.Parent = m
+		result.spawn = sp
+	end
+	return result
+end
+
+-- 持ち主のいない土地（空き物件）
+function World.buildEmptyLot(origin)
+	local m = Instance.new("Model")
+	m.Name = "EmptyLot"
+	m.Parent = map
+	local function L(x, y, z)
+		return origin * CFrame.new(x, y, z)
+	end
+	for _, s in ipairs({ -1, 1 }) do
+		deco(box(m, Vector3.new(0.3, 4, 0.3), L(s * 2.6, 2, 3), C.darkWood, Enum.Material.Wood))
+	end
+	local board = deco(box(m, Vector3.new(6, 3, 0.2), L(0, 4, 3), C.cream, Enum.Material.SmoothPlastic))
+	label(board, Enum.NormalId.Front, "空き物件\nFOR RENT", C.ink, { lit = true, strokeT = 1 })
+	return { model = m }
+end
+
+--------------------------------------------------------------------------------
+-- 遠景のランドマーク（名前は架空。形だけ新宿っぽく）
+--------------------------------------------------------------------------------
+-- 目印のビルは通りの「抜け」から見える位置に置く
+--   北（駅の向こう）: 新都庁・繭の塔・時計塔ビル  /  南（金星街の向こう）: 歓楽町タワー
+local function buildLandmarks()
+	local lm = Instance.new("Folder")
+	lm.Name = "Landmarks"
+	lm.Parent = map
+	local red = Color3.fromRGB(255, 40, 40)
+
+	-- 新都庁（ツインタワー）: 通りから見て左奥
+	local base = Vector3.new(-80, 0, 340)
+	box(
+		lm,
+		Vector3.new(80, 90, 46),
+		CFrame.new(base + Vector3.new(0, 45, 0)),
+		Color3.fromRGB(150, 148, 140),
+		Enum.Material.Concrete
+	)
+	for _, dx in ipairs({ -22, 22 }) do
+		local p = base + Vector3.new(dx, 0, 0)
+		box(
+			lm,
+			Vector3.new(26, 170, 26),
+			CFrame.new(p + Vector3.new(0, 85, 0)),
+			Color3.fromRGB(160, 158, 150),
+			Enum.Material.Concrete
+		)
+		box(
+			lm,
+			Vector3.new(18, 18, 18),
+			CFrame.new(p + Vector3.new(0, 178, 0)) * CFrame.Angles(0, math.pi / 4, 0),
+			Color3.fromRGB(150, 148, 140),
+			Enum.Material.Concrete
+		)
+		neon(lm, Vector3.new(1.2, 1.2, 1.2), CFrame.new(p + Vector3.new(0, 188, 0)), red)
+		-- 窓の縦線（通りの方 = -Z の面）
+		for i = -2, 2 do
+			neon(
+				lm,
+				Vector3.new(0.4, 140, 0.6),
+				CFrame.new(p + Vector3.new(i * 4, 90, -13.2)),
+				Color3.fromRGB(150, 165, 190)
+			)
+		end
+	end
+	local s1 = deco(box(lm, Vector3.new(40, 8, 1), CFrame.new(base + Vector3.new(0, 80, -23.6)), C.signBg))
+	label(s1, Enum.NormalId.Front, "新都庁", Color3.fromRGB(230, 230, 240), { brightness = 1.6 })
+
+	-- 繭の塔（たまご形のビル）: 右奥
+	local mpos = Vector3.new(75, 0, 300)
+	local cocoon = box(
+		lm,
+		Vector3.new(50, 200, 50),
+		CFrame.new(mpos + Vector3.new(0, 100, 0)),
+		Color3.fromRGB(110, 135, 150),
+		Enum.Material.Glass
+	)
+	cocoon.Transparency = 0.1
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = cocoon
+	for i = 1, 4 do
+		local y = 30 + i * 35
+		local w = 46 - math.abs(i - 2.5) * 8
+		neon(
+			lm,
+			Vector3.new(w, 1.2, 1),
+			CFrame.new(mpos + Vector3.new(0, y, -25 + math.abs(i - 2.5) * 3)),
+			Color3.fromRGB(170, 220, 255)
+		)
+	end
+	neon(lm, Vector3.new(1.2, 1.2, 1.2), CFrame.new(mpos + Vector3.new(0, 201, 0)), red)
+
+	-- 時計塔ビル（とんがり屋根と時計）: 正面のずっと奥
+	local cpos = Vector3.new(10, 0, 440)
+	box(
+		lm,
+		Vector3.new(40, 160, 36),
+		CFrame.new(cpos + Vector3.new(0, 80, 0)),
+		Color3.fromRGB(120, 122, 130),
+		Enum.Material.Concrete
+	)
+	box(
+		lm,
+		Vector3.new(30, 30, 28),
+		CFrame.new(cpos + Vector3.new(0, 175, 0)),
+		Color3.fromRGB(110, 112, 120),
+		Enum.Material.Concrete
+	)
+	box(
+		lm,
+		Vector3.new(20, 30, 18),
+		CFrame.new(cpos + Vector3.new(0, 205, 0)),
+		Color3.fromRGB(100, 102, 110),
+		Enum.Material.Concrete
+	)
+	box(
+		lm,
+		Vector3.new(2, 50, 2),
+		CFrame.new(cpos + Vector3.new(0, 245, 0)),
+		Color3.fromRGB(90, 90, 96),
+		Enum.Material.Metal
+	)
+	neon(lm, Vector3.new(1.2, 1.2, 1.2), CFrame.new(cpos + Vector3.new(0, 271, 0)), red)
+	local clock = deco(
+		cylinder(
+			lm,
+			0.6,
+			14,
+			CFrame.new(cpos + Vector3.new(0, 175, -14.3)) * CFrame.Angles(0, math.pi / 2, 0),
+			Color3.fromRGB(235, 230, 210),
+			Enum.Material.Neon
+		)
+	)
+	clock.Name = "Clock"
+	deco(box(lm, Vector3.new(0.6, 5.5, 0.3), CFrame.new(cpos + Vector3.new(0, 177.5, -14.7)), C.ink))
+	deco(box(lm, Vector3.new(4, 0.6, 0.3), CFrame.new(cpos + Vector3.new(2, 175, -14.7)), C.ink))
+
+	-- 歓楽町タワー（ガラスの高いビル）: 南の突き当たりの向こう
+	local kpos = Vector3.new(28, 0, -330)
+	local tower = box(
+		lm,
+		Vector3.new(40, 220, 34),
+		CFrame.new(kpos + Vector3.new(0, 110, 0)),
+		Color3.fromRGB(60, 90, 120),
+		Enum.Material.Glass
+	)
+	tower.Transparency = 0.05
+	local wedge = Instance.new("WedgePart")
+	wedge.Anchored = true
+	wedge.Size = Vector3.new(40, 30, 34)
+	-- 斜めの屋根は通り（+Z）の方へ下がる
+	wedge.CFrame = CFrame.new(kpos + Vector3.new(0, 235, 0)) * CFrame.Angles(0, math.pi, 0)
+	wedge.Color = Color3.fromRGB(60, 90, 120)
+	wedge.Material = Enum.Material.Glass
+	wedge.Parent = lm
+	local stripes = { Color3.fromRGB(255, 80, 160), Color3.fromRGB(120, 200, 255), Color3.fromRGB(255, 210, 90) }
+	for i, col in ipairs(stripes) do
+		neon(lm, Vector3.new(0.6, 200, 0.6), CFrame.new(kpos + Vector3.new(-12 + i * 6, 105, 17.4)), col)
+	end
+	local ks = deco(box(lm, Vector3.new(8, 40, 0.8), CFrame.new(kpos + Vector3.new(-14, 150, 17.6)), C.signBg))
+	label(
+		ks,
+		Enum.NormalId.Back,
+		"歓楽町タワー",
+		Color3.fromRGB(255, 120, 200),
+		{ vertical = true, brightness = 2.4 }
+	)
+end
+
+--------------------------------------------------------------------------------
+-- 全体を組み立てる
+--------------------------------------------------------------------------------
+function World.build()
+	-- Studio の「Baseplate」テンプレートに最初からある物は片付ける
+	for _, name in ipairs({ "Baseplate", "SpawnLocation" }) do
+		local old = workspace:FindFirstChild(name)
+		if old and old:IsA("BasePart") then
+			old:Destroy()
+		end
+	end
+	local oldMap = workspace:FindFirstChild("Map")
+	if oldMap then
+		oldMap:Destroy()
+	end
+	map = Instance.new("Folder")
+	map.Name = "Map"
+	map.Parent = workspace
+
+	setupLighting()
+
+	-- 地面
+	box(map, Vector3.new(560, 2, 560), CFrame.new(16, -1, -80), C.asphalt, Enum.Material.Asphalt, "Ground")
+	for _, s in ipairs({ -1, 1 }) do
+		box(
+			map,
+			Vector3.new(8, 0.5, 220),
+			CFrame.new(s * 14, 0.25, -110),
+			C.sidewalk,
+			Enum.Material.Pavement,
+			"Sidewalk"
+		)
+	end
+	box(map, Vector3.new(140, 0.2, 92), CFrame.new(0, 0.1, 46), C.plaza, Enum.Material.Pavement, "StationPlaza")
+	box(
+		map,
+		Vector3.new(77, 0.3, ALLEY_HALF * 2),
+		CFrame.new(56.5, 0.15, ALLEY_Z),
+		Color3.fromRGB(70, 60, 55),
+		Enum.Material.Cobblestone,
+		"AlleyFloor"
+	)
+
+	-- 道路の線・横断歩道
+	for z = -8, SOUTH_END + 6, -10 do
+		deco(box(map, Vector3.new(0.35, 0.05, 5), CFrame.new(0, 0.025, z), C.line))
+	end
+	for x = -8.75, 8.75, 2.5 do
+		deco(box(map, Vector3.new(1.2, 0.05, 5), CFrame.new(x, 0.025, -4), C.line))
+	end
+
+	-- 街灯
+	local lampZ = { west = { -18, -54, -84, -120, -184, -204 }, east = { -18, -54, -90, -126, -162, -212 } }
+	for side, list in pairs(lampZ) do
+		local sx = side == "west" and -1 or 1
+		for _, z in ipairs(list) do
+			box(
+				map,
+				Vector3.new(0.4, 11, 0.4),
+				CFrame.new(sx * 11, 6, z),
+				Color3.fromRGB(30, 30, 34),
+				Enum.Material.Metal
+			)
+			deco(
+				box(
+					map,
+					Vector3.new(3, 0.3, 0.3),
+					CFrame.new(sx * 9.6, 11.4, z),
+					Color3.fromRGB(30, 30, 34),
+					Enum.Material.Metal
+				)
+			)
+			local head =
+				neon(map, Vector3.new(1.6, 0.35, 0.8), CFrame.new(sx * 8.4, 11.2, z), Color3.fromRGB(255, 214, 150))
+			light(head, 24, 1.3, Color3.fromRGB(255, 214, 150))
+		end
+	end
+
+	-- 歓楽町一番街のゲート
+	for _, sx in ipairs({ -1, 1 }) do
+		box(
+			map,
+			Vector3.new(1.6, 22, 1.6),
+			CFrame.new(sx * 16.5, 11, 0),
+			Color3.fromRGB(30, 30, 34),
+			Enum.Material.Metal
+		)
+		neon(map, Vector3.new(1.8, 1, 1.8), CFrame.new(sx * 16.5, 22.4, 0), Color3.fromRGB(255, 210, 120))
+	end
+	local gate = box(
+		map,
+		Vector3.new(38, 4.6, 1.4),
+		CFrame.new(0, 19, 0),
+		Color3.fromRGB(170, 18, 28),
+		Enum.Material.SmoothPlastic,
+		"GateSign"
+	)
+	label(
+		gate,
+		Enum.NormalId.Front,
+		"歓楽町一番街",
+		Color3.fromRGB(255, 245, 230),
+		{ brightness = 2.2, pps = 20 }
+	)
+	label(gate, Enum.NormalId.Back, "歓楽町一番街", Color3.fromRGB(255, 245, 230), { brightness = 2.2, pps = 20 })
+	for _, y in ipairs({ 16.55, 21.45 }) do
+		neon(map, Vector3.new(38.6, 0.35, 1.6), CFrame.new(0, y, 0), Color3.fromRGB(255, 210, 120))
+	end
+	local plate = deco(box(map, Vector3.new(16, 1.2, 0.5), CFrame.new(0, 15.6, 0), C.signBg))
+	label(plate, Enum.NormalId.Back, "KANRAKU-CHO ICHIBANGAI", Color3.fromRGB(255, 220, 150), { brightness = 2 })
+	label(plate, Enum.NormalId.Front, "KANRAKU-CHO ICHIBANGAI", Color3.fromRGB(255, 220, 150), { brightness = 2 })
+
+	-- 新町駅
+	box(
+		map,
+		Vector3.new(110, 24, 14),
+		CFrame.new(0, 12, 88),
+		Color3.fromRGB(72, 72, 80),
+		Enum.Material.Concrete,
+		"Station"
+	)
+	neon(map, Vector3.new(90, 5, 0.3), CFrame.new(0, 3.5, 80.9), Color3.fromRGB(190, 215, 245))
+	local stSign = deco(box(map, Vector3.new(30, 5, 0.6), CFrame.new(0, 17, 80.6), C.signBg))
+	label(stSign, Enum.NormalId.Front, "新町駅", Color3.fromRGB(250, 250, 255), { brightness = 2.2 })
+	local stEn = deco(box(map, Vector3.new(24, 1.6, 0.4), CFrame.new(0, 13.4, 80.6), C.signBg))
+	label(stEn, Enum.NormalId.Front, "SHINMACHI STATION", Color3.fromRGB(210, 230, 255), { brightness = 2 })
+	neon(map, Vector3.new(110, 0.5, 0.4), CFrame.new(0, 23.6, 80.8), Color3.fromRGB(235, 240, 255))
+
+	-- 新町大ガード（線路の高架）
+	box(
+		map,
+		Vector3.new(150, 3, 12),
+		CFrame.new(0, 13.5, 30),
+		Color3.fromRGB(46, 44, 42),
+		Enum.Material.Metal,
+		"OverpassDeck"
+	)
+	for _, x in ipairs({ -60, -24, 24, 60 }) do
+		box(map, Vector3.new(2.5, 12, 10), CFrame.new(x, 6, 30), Color3.fromRGB(56, 54, 52), Enum.Material.Concrete)
+	end
+	local gd = deco(box(map, Vector3.new(22, 2.4, 0.4), CFrame.new(0, 13.5, 23.8), C.signBg))
+	label(gd, Enum.NormalId.Front, "新町大ガード", Color3.fromRGB(240, 240, 240), { brightness = 1.8 })
+	box(map, Vector3.new(70, 6, 5), CFrame.new(20, 18, 30), Color3.fromRGB(190, 190, 196), Enum.Material.Metal, "Train")
+	neon(map, Vector3.new(66, 1.6, 5.2), CFrame.new(20, 18.8, 30), Color3.fromRGB(230, 228, 200))
+
+	-- 広場の両側の大きな建物
+	box(map, Vector3.new(18, 40, 80), CFrame.new(-54, 20, 40), Color3.fromRGB(58, 56, 64), Enum.Material.Concrete)
+	local dept = deco(box(map, Vector3.new(0.6, 6, 30), CFrame.new(-44.7, 30, 50), C.signBg))
+	label(dept, Enum.NormalId.Right, "百貨店", Color3.fromRGB(255, 225, 170), { brightness = 2 })
+	box(map, Vector3.new(51, 34, 80), CFrame.new(70.5, 17, 40), Color3.fromRGB(50, 50, 58), Enum.Material.Concrete)
+	local screen = deco(
+		box(map, Vector3.new(0.6, 12, 24), CFrame.new(44.7, 22, 45), Color3.fromRGB(20, 40, 80), Enum.Material.Neon)
+	)
+	label(
+		screen,
+		Enum.NormalId.Left,
+		"歓楽町へようこそ\nWELCOME TO KANRAKU-CHO",
+		Color3.new(1, 1, 1),
+		{ brightness = 2 }
+	)
+
+	-- 安全地帯のスポーン（事務所を持てなかった人用）
+	local stationSpawn = Instance.new("SpawnLocation")
+	stationSpawn.Name = "StationSpawn"
+	stationSpawn.Anchored = true
+	stationSpawn.Size = Vector3.new(6, 0.2, 6)
+	stationSpawn.CFrame = CFrame.new(0, 0.3, 55)
+	stationSpawn.Transparency = 1
+	stationSpawn.CanCollide = false
+	stationSpawn.CanQuery = false
+	stationSpawn.Duration = 3
+	stationSpawn.Neutral = true
+	stationSpawn.Parent = map
+
+	-- 通りの建物（西側）
+	buildRow(-1, 0, -42)
+	buildRow(-1, -78, -132)
+	buildRow(-1, -168, SOUTH_END)
+	-- 通りの建物（東側）
+	buildRow(1, 0, ALLEY_Z + ALLEY_HALF)
+	buildRow(1, ALLEY_Z - ALLEY_HALF, -130)
+	buildRow(1, -150, -172)
+	buildRow(1, -208, SOUTH_END)
+
+	-- 通りの突き当たり（金星街）
+	box(
+		map,
+		Vector3.new(160, 30, 18),
+		CFrame.new(16.5, 15, SOUTH_END - 9),
+		Color3.fromRGB(44, 40, 48),
+		Enum.Material.Concrete,
+		"SouthEnd"
+	)
+	-- 看板は壁の手前に出す（壁の面は SOUTH_END）
+	local kin = deco(box(map, Vector3.new(4, 20, 0.6), CFrame.new(-6, 16, SOUTH_END + 0.35), C.signBg))
+	label(kin, Enum.NormalId.Back, "金星街", Color3.fromRGB(255, 215, 90), { vertical = true, brightness = 2.4 })
+	local kin2 = deco(box(map, Vector3.new(24, 4, 0.6), CFrame.new(14, 9, SOUTH_END + 0.35), C.signBg))
+	label(kin2, Enum.NormalId.Back, "BAR  スナック  居酒屋", Color3.fromRGB(255, 120, 180), { brightness = 2.2 })
+
+	-- 見えない外壁
+	local walls = {
+		{ Vector3.new(2, 200, 340), Vector3.new(WEST_BACK - 1, 100, -72) },
+		{ Vector3.new(2, 200, 340), Vector3.new(EAST_BACK + 1, 100, -72) },
+		{ Vector3.new(162, 200, 2), Vector3.new(16.5, 100, 94) },
+		{ Vector3.new(162, 200, 2), Vector3.new(16.5, 100, -238) },
+	}
+	for _, w in ipairs(walls) do
+		local p = box(map, w[1], CFrame.new(w[2]), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, "Boundary")
+		p.Transparency = 1
+		p.CanQuery = false
+		p.CastShadow = false
+	end
+
+	----------------------------------------------------------------------------
+	-- 事務所の土地（西側に2つ）
+	----------------------------------------------------------------------------
+	local plots = {}
+	for i, zc in ipairs({ -60, -150 }) do
+		box(map, Vector3.new(44, 0.2, 36), CFrame.new(-40, 0.1, zc), C.lot, Enum.Material.Concrete, "Lot" .. i)
+		plots[i] = {
+			index = i,
+			origin = CFrame.new(-24, 0, zc) * CFrame.Angles(0, -math.pi / 2, 0),
+			lotMin = Vector3.new(WEST_BACK, -10, zc - 18),
+			lotMax = Vector3.new(-FRONT, 100, zc + 18),
+			streetPoint = Vector3.new(-4, 0, zc),
+			family = Config.FAMILIES[i],
+		}
+	end
+
+	----------------------------------------------------------------------------
+	-- 黒鉄組の本部（東側）
+	----------------------------------------------------------------------------
+	box(map, Vector3.new(77, 0.2, 36), CFrame.new(56.5, 0.1, -190), C.lot, Enum.Material.Concrete, "RivalLot")
+	box(map, Vector3.new(44, 40, 36), CFrame.new(73, 20, -190), Color3.fromRGB(34, 34, 40), Enum.Material.Concrete)
+	local rival = {
+		origin = CFrame.new(24, 0, -190) * CFrame.Angles(0, math.pi / 2, 0),
+	}
+
+	----------------------------------------------------------------------------
+	-- 店（屋台・居酒屋）
+	----------------------------------------------------------------------------
+	local shops = {}
+	local function addStall(id, typeId, origin, kind)
+		local def = Config.ShopTypes[typeId]
+		local _, counter = buildStall(origin, def.kanji, kind)
+		table.insert(shops, {
+			id = id,
+			typeId = typeId,
+			promptPart = counter,
+			labelPart = counter,
+			flagCF = origin * CFrame.new(-5.8, 0, 0.5),
+			thugCFs = {
+				origin * CFrame.new(-1.5, 0, -4.5),
+				origin * CFrame.new(1.5, 0, -4.5),
+			},
+		})
+	end
+	-- 東の歩道の屋台ラーメン（客側 = 通り = -X）
+	addStall("ramen1", "RamenStall", CFrame.new(13.5, 0.5, -30) * CFrame.Angles(0, math.pi / 2, 0), "ramen")
+	-- 西の歩道の焼き鳥（客側 = +X）
+	addStall("yakitori", "YakitoriStall", CFrame.new(-13.5, 0.5, -95) * CFrame.Angles(0, -math.pi / 2, 0), "yakitori")
+	-- 路地の屋台ラーメン（客側 = 路地の真ん中 = +Z）
+	addStall("ramen2", "RamenStall", CFrame.new(50, 0.3, ALLEY_Z - 3.6) * CFrame.Angles(0, math.pi, 0), "ramen")
+
+	-- 居酒屋（東側の建物 z -130〜-150）
+	do
+		local m = Instance.new("Model")
+		m.Name = "Izakaya"
+		m.Parent = map
+		box(
+			m,
+			Vector3.new(EAST_BACK - FRONT, 26, 20),
+			CFrame.new((FRONT + EAST_BACK) / 2, 13, -140),
+			Color3.fromRGB(86, 58, 40),
+			Enum.Material.WoodPlanks
+		)
+		local door = box(
+			m,
+			Vector3.new(0.4, 7, 6),
+			CFrame.new(FRONT - 0.2, 3.5, -140),
+			Color3.fromRGB(40, 28, 20),
+			Enum.Material.Wood,
+			"Entrance"
+		)
+		local noren = deco(
+			box(
+				m,
+				Vector3.new(0.1, 2.2, 6.4),
+				CFrame.new(FRONT - 0.5, 6, -140),
+				Color3.fromRGB(25, 30, 62),
+				Enum.Material.Fabric
+			)
+		)
+		label(noren, Enum.NormalId.Left, "居酒屋", Color3.new(1, 1, 1), { brightness = 1.2 })
+		local big = deco(box(m, Vector3.new(0.6, 4, 16), CFrame.new(FRONT - 0.3, 10.5, -140), C.signBg))
+		label(
+			big,
+			Enum.NormalId.Left,
+			"居酒屋 赤ちょうちん",
+			Color3.fromRGB(255, 90, 70),
+			{ brightness = 2.2 }
+		)
+		neon(m, Vector3.new(0.3, 5, 4), CFrame.new(FRONT - 0.15, 3, -134), Color3.fromRGB(190, 140, 90))
+		neon(m, Vector3.new(0.3, 5, 4), CFrame.new(FRONT - 0.15, 3, -146), Color3.fromRGB(190, 140, 90))
+		for i, z in ipairs({ -136, -144 }) do
+			local lan =
+				deco(cylinder(m, 2, 1.5, CFrame.new(FRONT - 1, 6.5, z) * UPRIGHT, C.lantern, Enum.Material.Neon))
+			if i == 1 then
+				light(lan, 18, 1.4, Color3.fromRGB(255, 130, 90))
+			end
+		end
+		local facing = CFrame.Angles(0, math.pi / 2, 0) -- 通り（-X）の方を向く
+		table.insert(shops, {
+			id = "izakaya",
+			typeId = "Izakaya",
+			promptPart = door,
+			labelPart = door,
+			flagCF = CFrame.new(FRONT - 2, 0.5, -131) * facing,
+			thugCFs = {
+				CFrame.new(FRONT - 5, 0.5, -137) * facing,
+				CFrame.new(FRONT - 5, 0.5, -143) * facing,
+			},
+		})
+	end
+
+	----------------------------------------------------------------------------
+	-- 路地「懐かし横丁」と骨董屋
+	----------------------------------------------------------------------------
+	local arch = deco(
+		box(
+			map,
+			Vector3.new(0.8, 2.4, ALLEY_HALF * 2),
+			CFrame.new(FRONT + 1, 11, ALLEY_Z),
+			C.darkWood,
+			Enum.Material.Wood
+		)
+	)
+	label(arch, Enum.NormalId.Left, "懐かし横丁", Color3.fromRGB(255, 230, 180), { brightness = 2 })
+	label(arch, Enum.NormalId.Right, "懐かし横丁", Color3.fromRGB(255, 230, 180), { brightness = 2 })
+	for x = 24, 84, 8 do
+		for _, s in ipairs({ -1, 1 }) do
+			-- 路地の屋台（x=50 の南側）の屋根とぶつからないように
+			if s == -1 and math.abs(x - 50) < 6 then
+				continue
+			end
+			local lan = deco(
+				cylinder(
+					map,
+					1.4,
+					1.1,
+					CFrame.new(x, 8.5, ALLEY_Z + s * (ALLEY_HALF - 0.8)) * UPRIGHT,
+					C.lantern,
+					Enum.Material.Neon
+				)
+			)
+			if s == 1 and x % 24 == 0 then
+				light(lan, 20, 1.2, Color3.fromRGB(255, 120, 80))
+			end
+		end
+		deco(
+			box(
+				map,
+				Vector3.new(0.08, 0.08, ALLEY_HALF * 2),
+				CFrame.new(x + 4, 13, ALLEY_Z) * CFrame.Angles(0.15, 0, 0),
+				C.ink
+			)
+		)
+	end
+
+	local shopFront = 88
+	box(
+		map,
+		Vector3.new(EAST_BACK - shopFront, 14, ALLEY_HALF * 2),
+		CFrame.new((shopFront + EAST_BACK) / 2, 7, ALLEY_Z),
+		Color3.fromRGB(70, 52, 38),
+		Enum.Material.WoodPlanks,
+		"AntiqueShop"
+	)
+	local aSign = deco(
+		box(map, Vector3.new(0.5, 2.6, 9), CFrame.new(shopFront - 0.25, 9, ALLEY_Z), C.paleWood, Enum.Material.Wood)
+	)
+	label(aSign, Enum.NormalId.Left, "骨董屋", C.ink, { font = Enum.Font.Antique, lit = true, strokeT = 1 })
+	neon(map, Vector3.new(0.3, 4.5, 8), CFrame.new(shopFront - 0.15, 3, ALLEY_Z), Color3.fromRGB(200, 150, 90))
+	local antiqueCounter = box(
+		map,
+		Vector3.new(2, 3, 6),
+		CFrame.new(shopFront - 2, 1.8, ALLEY_Z),
+		C.wood,
+		Enum.Material.Wood,
+		"AntiqueCounter"
+	)
+	local antiqueLabel = deco(box(map, Vector3.new(0.2, 0.2, 0.2), CFrame.new(shopFront - 2, 4, ALLEY_Z), C.ink))
+	antiqueLabel.Transparency = 1
+	-- 闇の武器商人の木箱
+	for i, p in ipairs({
+		Vector3.new(80, 1.2, ALLEY_Z + 4.2),
+		Vector3.new(78, 1.2, ALLEY_Z + 4.6),
+		Vector3.new(79, 3.6, ALLEY_Z + 4.4),
+	}) do
+		box(
+			map,
+			Vector3.new(2.4, 2.4, 2.4),
+			CFrame.new(p) * CFrame.Angles(0, i * 0.4, 0),
+			Color3.fromRGB(96, 74, 48),
+			Enum.Material.WoodPlanks
+		)
+	end
+
+	buildLandmarks()
+
+	return {
+		map = map,
+		plots = plots,
+		rival = rival,
+		shops = shops,
+		stationSpawn = stationSpawn,
+		raidSpawn = Vector3.new(0, 0, SOUTH_END + 6),
+		antique = { promptPart = antiqueCounter, labelPart = antiqueLabel },
+		merchantCF = CFrame.new(82, 0.3, ALLEY_Z + 3) * CFrame.Angles(0, math.pi / 2, 0),
+	}
+end
+
+return World
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX00000004"><Properties><string name="Name">MafiaServer</string><ProtectedString name="Source"><![CDATA[--[[
+	MafiaServer (Script)
+	置き場所: ServerScriptService > MafiaServer
+
+	ゲームのルールをすべてサーバーで決めます（ズル防止）。
+	  ・お金 / 階級 / 弾 はプレイヤーの Attribute に入れる（画面はそれを読むだけ）
+	  ・NPC（チンピラ / 黒鉄組の組員 / 突撃班 / 自分の組の上の人）
+	  ・店の縄張りと用心棒代、黒鉄組の金庫、自分の事務所への突撃
+	  ・近接（素手・木刀）とピストル
+	試作品なのでセーブはしません（抜けるとリセット）。
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
+
+local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
+local World = require(script.Parent:WaitForChild("MafiaWorld"))
+local Text = Config.Text
+
+Players.CharacterAutoLoads = false
+
+--------------------------------------------------------------------------------
+-- 通信用の RemoteEvent / RemoteFunction
+--------------------------------------------------------------------------------
+local remotes = Instance.new("Folder")
+remotes.Name = "MafiaRemotes"
+local function newRemote(class, name)
+	local r = Instance.new(class)
+	r.Name = name
+	r.Parent = remotes
+	return r
+end
+local R = {
+	Attack = newRemote("RemoteEvent", "Attack"),
+	Shoot = newRemote("RemoteEvent", "Shoot"),
+	Reload = newRemote("RemoteEvent", "Reload"),
+	FX = newRemote("RemoteEvent", "FX"),
+	Toast = newRemote("RemoteEvent", "Toast"),
+	Knockback = newRemote("RemoteEvent", "Knockback"),
+	Raid = newRemote("RemoteEvent", "Raid"),
+	Dialog = newRemote("RemoteEvent", "Dialog"),
+	Promoted = newRemote("RemoteEvent", "Promoted"),
+	OpenShop = newRemote("RemoteEvent", "OpenShop"),
+	Parry = newRemote("RemoteEvent", "Parry"),
+	Sakazuki = newRemote("RemoteEvent", "Sakazuki"), -- 盃（同盟）
+	Event = newRemote("RemoteEvent", "Event"), -- 街のイベント
+	Promote = newRemote("RemoteFunction", "Promote"),
+	Buy = newRemote("RemoteFunction", "Buy"),
+}
+remotes.Parent = ReplicatedStorage
+
+--------------------------------------------------------------------------------
+-- マップ
+--------------------------------------------------------------------------------
+local world = World.build()
+local npcFolder = Instance.new("Folder")
+npcFolder.Name = "NPCs"
+npcFolder.Parent = workspace
+
+--------------------------------------------------------------------------------
+-- 小道具
+--------------------------------------------------------------------------------
+local function serverNow()
+	return workspace:GetServerTimeNow()
+end
+local function fmt(n)
+	return Config.FormatMoney(n)
+end
+local function toast(player, text, kind)
+	if player and player.Parent then
+		R.Toast:FireClient(player, text, kind or "info")
+	end
+end
+local function getRank(player)
+	return player:GetAttribute("Rank") or 1
+end
+local function rankMult(player)
+	return Config.Ranks[getRank(player)].mult
+end
+local function getMoney(player)
+	return player:GetAttribute("Money") or 0
+end
+local function addMoney(player, amount)
+	player:SetAttribute("Money", math.max(0, math.floor(getMoney(player) + amount)))
+end
+-- 街のイベントの状態（祭り・闇市）
+local cityEvent = { festivalUntil = 0, saleUntil = 0 }
+local function festivalMult()
+	return os.clock() < cityEvent.festivalUntil and Config.Events.Festival.mult or 1
+end
+local function itemPrice(item)
+	if item.ammoFor and os.clock() < cityEvent.saleUntil then
+		return math.floor(item.price * Config.Events.BlackSale.mult)
+	end
+	return item.price
+end
+
+-- 盃を交わした兄弟分（いなければ nil）
+local function allyOf(player: Player?): Player?
+	local id = player and player:GetAttribute("AllyUserId") or 0
+	if id == 0 then
+		return nil
+	end
+	return Players:GetPlayerByUserId(id)
+end
+local function charParts(model)
+	if not model then
+		return nil, nil
+	end
+	return model:FindFirstChildOfClass("Humanoid"), model:FindFirstChild("HumanoidRootPart")
+end
+local function isAlive(model)
+	local hum = model and model.Parent and model:FindFirstChildOfClass("Humanoid")
+	return hum ~= nil and hum.Health > 0
+end
+local function isStaggered(model)
+	return (model:GetAttribute("StaggerUntil") or 0) > serverNow()
+end
+local function flat(v)
+	return Vector3.new(v.X, 0, v.Z)
+end
+local function randRange(r)
+	return r[1] + math.random() * (r[2] - r[1])
+end
+local function makePrompt(parent, action, object, hold, key, dist)
+	local pp = Instance.new("ProximityPrompt")
+	pp.ActionText = action
+	pp.ObjectText = object or ""
+	pp.HoldDuration = hold or 0
+	pp.KeyboardKeyCode = key or Enum.KeyCode.E
+	if key == Enum.KeyCode.F then
+		pp.GamepadKeyCode = Enum.KeyCode.ButtonY
+	end
+	pp.MaxActivationDistance = dist or 10
+	pp.RequiresLineOfSight = false
+	pp.Parent = parent
+	return pp
+end
+local function billboard(part, offsetY, width, height)
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(width or 220, height or 60)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0)
+	bb.MaxDistance = 70
+	bb.LightInfluence = 0
+	bb.Parent = part
+	return bb
+end
+local function bbLabel(bb, y, h, text, color, font)
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Position = UDim2.fromScale(0, y)
+	t.Size = UDim2.fromScale(1, h)
+	t.Font = font or Enum.Font.GothamBold
+	t.TextScaled = true
+	t.Text = text
+	t.TextColor3 = color or Color3.new(1, 1, 1)
+	t.TextStrokeTransparency = 0.3
+	t.Parent = bb
+	return t
+end
+
+--------------------------------------------------------------------------------
+-- 事務所の土地
+--------------------------------------------------------------------------------
+local plots = world.plots
+local function newRaidState(firstDelay)
+	return { state = "idle", nextAt = os.clock() + randRange(firstDelay), raiders = {}, steal = 0, spawned = 0 }
+end
+for _, plot in ipairs(plots) do
+	plot.owner = nil
+	plot.hq = nil
+	plot.hqNPCs = {}
+	plot.token = 0
+	plot.raid = newRaidState(Config.RAID_FIRST_DELAY)
+end
+local function plotOf(player)
+	for _, plot in ipairs(plots) do
+		if plot.owner == player then
+			return plot
+		end
+	end
+	return nil
+end
+local function inLot(plot, pos)
+	return pos.X >= plot.lotMin.X and pos.X <= plot.lotMax.X and pos.Z >= plot.lotMin.Z and pos.Z <= plot.lotMax.Z
+end
+
+--------------------------------------------------------------------------------
+-- NPC
+--------------------------------------------------------------------------------
+-- Roblox標準の R15 アニメーション（待機 / 歩き / 振り）
+local ANIMS = {
+	idle = "rbxassetid://507766666",
+	walk = "rbxassetid://507777826",
+	slash = "rbxassetid://522635514",
+}
+local SKINS = {
+	Color3.fromRGB(234, 190, 155),
+	Color3.fromRGB(214, 165, 125),
+	Color3.fromRGB(190, 140, 105),
+	Color3.fromRGB(245, 205, 170),
+}
+local npcs = {} -- [model] = npc（戦うNPCだけ）
+
+local function lookFor(role)
+	local skin = SKINS[math.random(#SKINS)]
+	if role == "Thug" then
+		local tops = {
+			Color3.fromRGB(205, 205, 205),
+			Color3.fromRGB(180, 40, 40),
+			Color3.fromRGB(215, 170, 40),
+			Color3.fromRGB(60, 120, 180),
+		}
+		return { skin = skin, top = tops[math.random(#tops)], legs = Color3.fromRGB(45, 45, 55) }
+	elseif role == "Guard" then
+		return { skin = skin, top = Color3.fromRGB(30, 40, 70), legs = Color3.fromRGB(30, 40, 70), glasses = true }
+	elseif role == "Raider" then
+		return { skin = skin, top = Color3.fromRGB(22, 22, 26), legs = Color3.fromRGB(22, 22, 26), glasses = true }
+	elseif role == "Merchant" then
+		return { skin = skin, top = Color3.fromRGB(72, 56, 40), legs = Color3.fromRGB(40, 35, 30), glasses = true }
+	end
+	return { skin = skin, top = Color3.fromRGB(18, 18, 20), legs = Color3.fromRGB(18, 18, 20) }
+end
+
+local function buildRig(colors)
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeadColor = colors.skin
+	desc.TorsoColor = colors.top
+	desc.LeftArmColor = colors.top
+	desc.RightArmColor = colors.top
+	desc.LeftLegColor = colors.legs
+	desc.RightLegColor = colors.legs
+	-- 新しい名前（…Async）を先に試し、古い Studio なら旧名を使う
+	local ok, model = pcall(function()
+		return (Players :: any):CreateHumanoidModelFromDescriptionAsync(desc, Enum.HumanoidRigType.R15)
+	end)
+	if not ok or not model then
+		ok, model = pcall(function()
+			return (Players :: any):CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+		end)
+	end
+	if ok and model then
+		local animate = model:FindFirstChild("Animate")
+		if animate then
+			animate:Destroy()
+		end
+		return model
+	end
+	warn("[Mafia] NPC rig fallback:", model)
+	-- 予備：箱の人形
+	local m = Instance.new("Model")
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2, 2, 1)
+	root.Color = colors.top
+	root.Parent = m
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1.2, 1.2, 1.2)
+	head.Color = colors.skin
+	head.CFrame = root.CFrame * CFrame.new(0, 1.6, 0)
+	head.Parent = m
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = head
+	weld.Parent = root
+	local hum = Instance.new("Humanoid")
+	hum.HipHeight = 2
+	hum.Parent = m
+	m.PrimaryPart = root
+	return m
+end
+
+local function addGlasses(model)
+	local head = model:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	local g = Instance.new("Part")
+	g.Name = "Shades"
+	g.Size = Vector3.new(head.Size.X * 0.8, 0.22, 0.12)
+	g.Color = Color3.fromRGB(10, 10, 12)
+	g.Material = Enum.Material.Glass
+	g.Reflectance = 0.3
+	g.CanCollide = false
+	g.CanQuery = false
+	g.Massless = true
+	g.CFrame = head.CFrame * CFrame.new(0, head.Size.Y * 0.1, -head.Size.Z * 0.5)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = head
+	weld.Part1 = g
+	weld.Parent = g
+	g.Parent = model
+end
+
+local function floorAt(pos)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = { npcFolder }
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(pos + Vector3.new(0, 4, 0), Vector3.new(0, -30, 0), params)
+	return hit and hit.Position.Y or pos.Y
+end
+
+local function removeNPC(npc)
+	if not npc then
+		return
+	end
+	npcs[npc.model] = nil
+	if npc.model then
+		npc.model:Destroy()
+	end
+end
+
+-- role: "Thug" / "Guard" / "Raider"（戦う） / "Family" / "Merchant"（戦わない）
+-- （中で待つことがあるので、呼ぶ側は task.spawn の中で呼ぶ）
+local function spawnNPC(role, cf, opts)
+	opts = opts or {}
+	local stats = Config.NPC[role]
+	local colors = opts.colors or lookFor(role)
+	local model = buildRig(colors)
+	model.Name = opts.name or role
+	local hum, root = charParts(model)
+	if not hum or not root then
+		model:Destroy()
+		return nil
+	end
+	model.PrimaryPart = root
+	hum.DisplayName = opts.display or ""
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+	hum.NameDisplayDistance = 45
+	hum.HealthDisplayDistance = 35
+	if stats then
+		hum.MaxHealth = stats.hp
+		hum.Health = stats.hp
+		hum.WalkSpeed = stats.speed
+		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.DisplayWhenDamaged
+	else
+		hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		hum.MaxHealth = math.huge
+		hum.Health = math.huge
+	end
+	if colors.glasses then
+		addGlasses(model)
+	end
+
+	local y = floorAt(cf.Position)
+	local standCF = CFrame.new(cf.Position.X, y, cf.Position.Z)
+		* cf.Rotation
+		* CFrame.new(0, hum.HipHeight + root.Size.Y / 2, 0)
+	model:PivotTo(standCF)
+	model.Parent = npcFolder
+	if opts.anchored then
+		root.Anchored = true
+	else
+		pcall(function()
+			root:SetNetworkOwner(nil)
+		end)
+	end
+
+	-- アニメーション
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if not animator then
+		animator = Instance.new("Animator")
+		animator.Parent = hum
+	end
+	local tracks = {}
+	for key, id in pairs(ANIMS) do
+		local anim = Instance.new("Animation")
+		anim.AnimationId = id
+		local ok, track = pcall(function()
+			return animator:LoadAnimation(anim)
+		end)
+		if ok and track then
+			tracks[key] = track
+		end
+	end
+	if tracks.idle then
+		tracks.idle.Looped = true
+		tracks.idle:Play()
+	end
+	if tracks.walk then
+		tracks.walk.Looped = true
+		hum.Running:Connect(function(speed)
+			if speed > 0.5 then
+				if not tracks.walk.IsPlaying then
+					tracks.walk:Play(0.15)
+				end
+			elseif tracks.walk.IsPlaying then
+				tracks.walk:Stop(0.2)
+			end
+		end)
+	end
+
+	local npc = {
+		model = model,
+		hum = hum,
+		root = root,
+		role = role,
+		stats = stats,
+		home = cf.Position,
+		homeRot = cf.Rotation,
+		tracks = tracks,
+		lastAttack = 0,
+		lastMoveAt = 0,
+	}
+	CollectionService:AddTag(model, "MafiaNPC")
+	if stats then
+		model:SetAttribute("Hostile", opts.hostile ~= false)
+		npcs[model] = npc
+	end
+
+	hum.Died:Connect(function()
+		npcs[model] = nil
+		model:SetAttribute("Hostile", false)
+		local killerId = model:GetAttribute("LastHitBy")
+		local killer = killerId and Players:GetPlayerByUserId(killerId)
+		local ownerId = model:GetAttribute("OwnerUserId")
+		if killer and stats and killer.UserId ~= ownerId then
+			local amount = math.floor(stats.reward * rankMult(killer))
+			addMoney(killer, amount)
+			R.FX:FireAllClients("ko", { pos = root.Position, amount = amount, userId = killer.UserId })
+		end
+		if opts.onDied then
+			task.spawn(opts.onDied, npc, killer)
+		end
+		task.delay(3, function()
+			if model.Parent then
+				model:Destroy()
+			end
+		end)
+	end)
+	return npc
+end
+
+--------------------------------------------------------------------------------
+-- 攻撃の判定
+--------------------------------------------------------------------------------
+-- player から見て model は攻撃していい相手か
+local function isHostile(player, model)
+	if typeof(model) ~= "Instance" or not model:IsA("Model") or not isAlive(model) then
+		return false
+	end
+	if model == player.Character then
+		return false
+	end
+	local other = Players:GetPlayerFromCharacter(model)
+	if CollectionService:HasTag(model, "MafiaNPC") then
+		local ownerId = model:GetAttribute("OwnerUserId")
+		if not ownerId then
+			return model:GetAttribute("Hostile") == true
+		end
+		-- 子分: 持ち主の組の一員として扱う
+		other = Players:GetPlayerByUserId(ownerId)
+		if not other or other == player then
+			return false
+		end
+	end
+	if other and allyOf(player) == other then
+		return false -- 兄弟分は殴れない
+	end
+	if other and Config.PVP_ENABLED then
+		local _, a = charParts(player.Character)
+		local _, b = charParts(model) -- 本人か、その子分
+		if a and b and not Config.IsSafeZone(a.Position) and not Config.IsSafeZone(b.Position) then
+			return true
+		end
+	end
+	return false
+end
+
+local function nearestHostile(player, pos, range)
+	local best, bestDist
+	local function consider(model)
+		if isHostile(player, model) then
+			local _, r = charParts(model)
+			if r then
+				local d = (r.Position - pos).Magnitude
+				if d <= range and (not bestDist or d < bestDist) then
+					best, bestDist = model, d
+				end
+			end
+		end
+	end
+	for model in pairs(npcs) do
+		consider(model)
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p.Character then
+			consider(p.Character)
+		end
+	end
+	return best
+end
+
+local onOwnerHit -- 子分の仕組みで中身を入れる（下の「子分」）
+
+-- ダメージを与える（プレイヤーにも NPC にも使う）
+local function dealDamage(attackerPlayer, attackerModel, target, damage, knockback, stagger, kind)
+	local hum, root = charParts(target)
+	if not hum or not root or hum.Health <= 0 then
+		return false
+	end
+	local victim = Players:GetPlayerFromCharacter(target)
+	if victim and Config.IsSafeZone(root.Position) then
+		return false
+	end
+	if target:FindFirstChildOfClass("ForceField") then
+		return false
+	end
+	-- 日本刀の受け流し：近接攻撃を無効にして、相手をよろけさせる
+	if kind ~= "bullet" and (target:GetAttribute("ParryUntil") or 0) > serverNow() then
+		target:SetAttribute("ParryUntil", 0)
+		local _, aroot = charParts(attackerModel)
+		if attackerModel and aroot then
+			attackerModel:SetAttribute("StaggerUntil", serverNow() + Config.PARRY_STAGGER)
+			local back = flat(aroot.Position - root.Position)
+			back = back.Magnitude > 0.05 and back.Unit or Vector3.zAxis
+			local pv = back * 30 + Vector3.new(0, 8, 0)
+			local ap = Players:GetPlayerFromCharacter(attackerModel)
+			if ap then
+				R.Knockback:FireClient(ap, pv, Config.PARRY_STAGGER)
+			else
+				aroot.AssemblyLinearVelocity = pv
+			end
+		end
+		R.FX:FireAllClients("parry", {
+			pos = root.Position:Lerp(aroot and aroot.Position or root.Position, 0.4) + Vector3.new(0, 1, 0),
+			to = victim and victim.UserId or 0,
+			by = attackerPlayer and attackerPlayer.UserId or 0,
+		})
+		return false
+	end
+	hum:TakeDamage(damage)
+	target:SetAttribute("StaggerUntil", serverNow() + stagger)
+
+	local dir = Vector3.zero
+	local _, aroot = charParts(attackerModel)
+	if aroot then
+		dir = flat(root.Position - aroot.Position)
+		dir = dir.Magnitude > 0.05 and dir.Unit or -root.CFrame.LookVector
+	end
+	local vel = dir * knockback * 9 + Vector3.new(0, knockback * 2.5, 0)
+	if victim then
+		R.Knockback:FireClient(victim, vel, stagger)
+		-- 子分は親分を殴った相手に向かっていく
+		if attackerModel and attackerModel ~= target and onOwnerHit then
+			onOwnerHit(victim, attackerModel)
+		end
+	else
+		root.AssemblyLinearVelocity = vel
+		local npc = npcs[target]
+		if npc and attackerModel and attackerModel ~= target then
+			npc.forced = attackerModel
+		end
+		if attackerPlayer then
+			target:SetAttribute("LastHitBy", attackerPlayer.UserId)
+		end
+	end
+	R.FX:FireAllClients("hit", {
+		pos = root.Position,
+		dmg = damage,
+		kind = kind,
+		by = attackerPlayer and attackerPlayer.UserId or 0,
+		to = victim and victim.UserId or 0,
+	})
+	return true
+end
+
+--------------------------------------------------------------------------------
+-- NPC の動き（0.15秒ごと）
+--------------------------------------------------------------------------------
+local function npcMove(npc, pos)
+	local t = os.clock()
+	if not npc.lastMovePos or (npc.lastMovePos - pos).Magnitude > 1.5 or t - npc.lastMoveAt > 2.5 then
+		npc.hum:MoveTo(pos)
+		npc.lastMovePos = pos
+		npc.lastMoveAt = t
+	end
+	npc.atHome = false
+end
+
+local function npcStop(npc)
+	if npc.lastMovePos then
+		npc.hum:MoveTo(npc.root.Position)
+		npc.lastMovePos = nil
+	end
+end
+
+local function npcTarget(npc)
+	local stats = npc.stats
+	local pos = npc.root.Position
+	local function leashOK(p)
+		return npc.role == "Raider" or (p - npc.home).Magnitude < stats.leash
+	end
+	if npc.forced then
+		local hum, r = charParts(npc.forced)
+		if
+			hum
+			and r
+			and hum.Health > 0
+			and npc.forced.Parent
+			and not Config.IsSafeZone(r.Position)
+			and leashOK(r.Position)
+		then
+			return npc.forced, r, (r.Position - pos).Magnitude
+		end
+		npc.forced = nil
+	end
+	local best, bestRoot, bestDist
+	for _, p in ipairs(Players:GetPlayers()) do
+		local hum, r = charParts(p.Character)
+		if hum and r and hum.Health > 0 and not Config.IsSafeZone(r.Position) and leashOK(r.Position) then
+			local d = (r.Position - pos).Magnitude
+			if d <= stats.aggro and (not bestDist or d < bestDist) then
+				best, bestRoot, bestDist = p.Character, r, d
+			end
+		end
+	end
+	return best, bestRoot, bestDist
+end
+
+local function npcAttack(npc, target, targetRoot)
+	local t = os.clock()
+	if t - npc.lastAttack < npc.stats.cooldown then
+		return
+	end
+	npc.lastAttack = t
+	local look = flat(targetRoot.Position - npc.root.Position)
+	if look.Magnitude > 0.1 then
+		npc.root.CFrame = CFrame.lookAt(npc.root.Position, npc.root.Position + look)
+	end
+	if npc.tracks.slash then
+		npc.tracks.slash:Play(0.05)
+	end
+	-- 攻撃の予兆（クライアントが頭の上を赤く光らせる → 受け流しのタイミングがわかる）
+	npc.model:SetAttribute("AttackAt", serverNow() + 0.3)
+	-- 少し溜めてから当たる（この間に殴られてよろけると不発）
+	task.delay(0.3, function()
+		if npc.hum.Health <= 0 or isStaggered(npc.model) or not isAlive(target) then
+			return
+		end
+		if (targetRoot.Position - npc.root.Position).Magnitude > 6 then
+			return
+		end
+		dealDamage(npc.owner, npc.model, target, npc.stats.damage, 2.2, 0.25, "npc")
+	end)
+end
+
+-- 子分の動き：親分についていき、親分の敵と戦う
+local function stepHenchman(npc)
+	local owner = npc.owner
+	if not owner or not owner.Parent then
+		return
+	end
+	if isStaggered(npc.model) then
+		npcStop(npc)
+		return
+	end
+	local _, oroot = charParts(owner.Character)
+	local pos = npc.root.Position
+	local ownerDist = oroot and (oroot.Position - pos).Magnitude or 0
+	-- 離れすぎたら親分のそばに戻る（建物に引っかかったとき用）
+	if oroot and ownerDist > 70 then
+		npc.forced = nil
+		npc.model:PivotTo(oroot.CFrame * CFrame.new(npc.slot * 2 - 4, 0, 5))
+		return
+	end
+	local target, troot
+	if npc.forced then
+		local hum, r = charParts(npc.forced)
+		if
+			hum
+			and r
+			and hum.Health > 0
+			and npc.forced.Parent
+			and isHostile(owner, npc.forced)
+			and (not oroot or (r.Position - oroot.Position).Magnitude < npc.stats.leash)
+		then
+			target, troot = npc.forced, r
+		else
+			npc.forced = nil
+		end
+	end
+	if not target then
+		local bestDist
+		for model, other in pairs(npcs) do
+			if other.owner == nil and model:GetAttribute("Hostile") and other.hum.Health > 0 then
+				local d = (other.root.Position - pos).Magnitude
+				local nearOwner = not oroot or (other.root.Position - oroot.Position).Magnitude < 30
+				if d <= npc.stats.aggro and nearOwner and (not bestDist or d < bestDist) then
+					target, troot, bestDist = model, other.root, d
+				end
+			end
+		end
+	end
+	if target and troot then
+		if (troot.Position - pos).Magnitude > 4.2 then
+			npcMove(npc, troot.Position)
+		else
+			npcStop(npc)
+			npcAttack(npc, target, troot)
+		end
+		return
+	end
+	-- 親分の後ろにつく
+	if oroot then
+		local spot = (oroot.CFrame * CFrame.new(npc.slot * 3 - 6, 0, 4.5)).Position
+		if flat(spot - pos).Magnitude > 3 then
+			npcMove(npc, spot)
+		else
+			npcStop(npc)
+		end
+	end
+end
+
+local function stepNPC(npc)
+	if npc.hum.Health <= 0 then
+		return
+	end
+	if npc.role == "Henchman" then
+		stepHenchman(npc)
+		return
+	end
+	if npc.root.Position.Y < -40 then
+		npc.hum.Health = 0
+		return
+	end
+	if isStaggered(npc.model) then
+		npcStop(npc)
+		return
+	end
+	-- 金庫にたどり着いた突撃班は、殴られない限り盗みを優先する（リスポーン狩りもしない）
+	local atVault = false
+	if npc.role == "Raider" and npc.waypoints and not npc.forced then
+		local last = npc.waypoints[#npc.waypoints]
+		atVault = last ~= nil and flat(last - npc.root.Position).Magnitude < 6
+	end
+	local target, troot, dist
+	if not atVault then
+		target, troot, dist = npcTarget(npc)
+	end
+	if target and target:FindFirstChildOfClass("ForceField") and npc.forced ~= target then
+		target = nil
+	end
+	if target then
+		if dist > 4.2 then
+			npcMove(npc, troot.Position)
+		else
+			npcStop(npc)
+			npcAttack(npc, target, troot)
+		end
+		return
+	end
+	-- 突撃班は金庫に向かう
+	if npc.role == "Raider" and npc.waypoints then
+		local wp = npc.waypoints[npc.wpIndex]
+		if wp then
+			if flat(wp - npc.root.Position).Magnitude < 3.5 and npc.wpIndex < #npc.waypoints then
+				npc.wpIndex += 1
+				wp = npc.waypoints[npc.wpIndex]
+			end
+			if flat(wp - npc.root.Position).Magnitude > 2 then
+				npcMove(npc, wp)
+			else
+				npcStop(npc)
+			end
+		end
+		return
+	end
+	-- 持ち場に戻る
+	if flat(npc.home - npc.root.Position).Magnitude > 3 then
+		npcMove(npc, npc.home)
+	elseif not npc.atHome then
+		npcStop(npc)
+		npc.atHome = true
+		npc.root.CFrame = CFrame.new(npc.root.Position) * npc.homeRot
+	end
+end
+
+local npcAccum = 0
+RunService.Heartbeat:Connect(function(dt)
+	npcAccum += dt
+	if npcAccum < 0.15 then
+		return
+	end
+	npcAccum = 0
+	for _, npc in pairs(npcs) do
+		local ok, err = pcall(stepNPC, npc)
+		if not ok then
+			warn("[Mafia] NPC error:", err)
+		end
+	end
+end)
+
+-- 決まった場所に決まった数の NPC を置き続ける（倒されたら時間で復活）
+local function newSlots(count, role, cfs, display, respawn)
+	return {
+		count = count,
+		role = role,
+		cfs = cfs,
+		display = display,
+		respawn = respawn,
+		npcs = {},
+		respawnAt = {},
+		pending = {},
+		active = true,
+	}
+end
+local function slotsAlive(g)
+	local n = 0
+	for _, npc in pairs(g.npcs) do
+		if npc.hum.Health > 0 then
+			n += 1
+		end
+	end
+	return n
+end
+local function tickSlots(g)
+	if not g.active then
+		return
+	end
+	local t = os.clock()
+	for i = 1, g.count do
+		if not g.npcs[i] and not g.pending[i] and t >= (g.respawnAt[i] or 0) then
+			g.pending[i] = true
+			task.spawn(function()
+				local cf = g.cfs[(i - 1) % #g.cfs + 1]
+				local npc = spawnNPC(g.role, cf, {
+					display = g.display,
+					onDied = function()
+						g.npcs[i] = nil
+						g.respawnAt[i] = os.clock() + g.respawn
+					end,
+				})
+				g.pending[i] = nil
+				if not npc then
+					g.respawnAt[i] = os.clock() + 5
+				elseif not g.active then
+					removeNPC(npc)
+				else
+					g.npcs[i] = npc
+				end
+			end)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 武器（Tool）
+--------------------------------------------------------------------------------
+local function weldTo(handle, part, offset)
+	part.CFrame = handle.CFrame * offset
+	part.CanCollide = false
+	part.Massless = true
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = handle
+	w.Part1 = part
+	w.Parent = part
+	part.Parent = handle
+end
+
+local function makeTool(weaponId)
+	local w = Config.Weapons[weaponId]
+	local tool = Instance.new("Tool")
+	tool.Name = w.name
+	tool.ToolTip = w.kanji
+	tool.CanBeDropped = false
+	tool:SetAttribute("WeaponId", weaponId)
+	if weaponId == "Fists" then
+		-- 見えない持ち手（標準の Animate は Handle がある道具でないと振りのアニメを出さないため）
+		local h = Instance.new("Part")
+		h.Name = "Handle"
+		h.Size = Vector3.new(0.2, 0.2, 0.2)
+		h.Transparency = 1
+		h.CanCollide = false
+		h.CanQuery = false
+		h.Massless = true
+		h.Parent = tool
+	elseif weaponId == "Bokuto" then
+		local h = Instance.new("Part")
+		h.Name = "Handle"
+		h.Size = Vector3.new(0.3, 0.3, 4.4)
+		h.Color = Color3.fromRGB(150, 105, 60)
+		h.Material = Enum.Material.Wood
+		h.CanCollide = false
+		h.Massless = true
+		h.Parent = tool
+		local wrap = Instance.new("Part")
+		wrap.Size = Vector3.new(0.36, 0.36, 1.2)
+		wrap.Color = Color3.fromRGB(30, 24, 20)
+		wrap.Material = Enum.Material.Fabric
+		weldTo(h, wrap, CFrame.new(0, 0, -1.6))
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, 0, 0.2)
+		a0.Parent = h
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, 0, 2.2)
+		a1.Parent = h
+		local trail = Instance.new("Trail")
+		trail.Attachment0 = a0
+		trail.Attachment1 = a1
+		trail.Lifetime = 0.14
+		trail.Color = ColorSequence.new(Color3.fromRGB(255, 240, 220))
+		trail.Transparency = NumberSequence.new(0.35, 1)
+		trail.LightEmission = 0.6
+		trail.Parent = h
+		-- 持つ位置（Roblox標準の剣と同じ持ち方）
+		tool.Grip = CFrame.new(0, 0, -1.7, 0, 0, 1, 1, 0, 0, 0, 1, 0)
+	elseif weaponId == "Pistol" then
+		local h = Instance.new("Part")
+		h.Name = "Handle"
+		h.Size = Vector3.new(0.28, 0.45, 1.4)
+		h.Color = Color3.fromRGB(28, 28, 30)
+		h.Material = Enum.Material.Metal
+		h.CanCollide = false
+		h.Massless = true
+		h.Parent = tool
+		local grip = Instance.new("Part")
+		grip.Size = Vector3.new(0.26, 0.85, 0.42)
+		grip.Color = Color3.fromRGB(45, 32, 24)
+		grip.Material = Enum.Material.Wood
+		weldTo(h, grip, CFrame.new(0, -0.55, 0.42) * CFrame.Angles(math.rad(-12), 0, 0))
+		local muzzle = Instance.new("Attachment")
+		muzzle.Name = "Muzzle"
+		muzzle.Position = Vector3.new(0, 0.08, -0.75)
+		muzzle.Parent = h
+		tool.Grip = CFrame.new(0, -0.55, 0.42)
+	elseif weaponId == "Katana" then
+		-- 刀身（Handle）＋ 柄 ＋ 鍔
+		local h = Instance.new("Part")
+		h.Name = "Handle"
+		h.Size = Vector3.new(0.12, 0.3, 4.8)
+		h.Color = Color3.fromRGB(205, 210, 220)
+		h.Material = Enum.Material.Metal
+		h.Reflectance = 0.25
+		h.CanCollide = false
+		h.Massless = true
+		h.Parent = tool
+		local tsuka = Instance.new("Part")
+		tsuka.Size = Vector3.new(0.3, 0.34, 1.4)
+		tsuka.Color = Color3.fromRGB(25, 22, 30)
+		tsuka.Material = Enum.Material.Fabric
+		weldTo(h, tsuka, CFrame.new(0, 0, -3.05))
+		local tsuba = Instance.new("Part")
+		tsuba.Shape = Enum.PartType.Cylinder
+		tsuba.Size = Vector3.new(0.12, 0.75, 0.75)
+		tsuba.Color = Color3.fromRGB(150, 120, 60)
+		tsuba.Material = Enum.Material.Metal
+		weldTo(h, tsuba, CFrame.new(0, 0, -2.35) * CFrame.Angles(0, math.pi / 2, 0))
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, 0, -1.6)
+		a0.Parent = h
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, 0, 2.3)
+		a1.Parent = h
+		local trail = Instance.new("Trail")
+		trail.Attachment0 = a0
+		trail.Attachment1 = a1
+		trail.Lifetime = 0.16
+		trail.Color = ColorSequence.new(Color3.fromRGB(200, 225, 255))
+		trail.Transparency = NumberSequence.new(0.2, 1)
+		trail.LightEmission = 0.9
+		trail.Parent = h
+		tool.Grip = CFrame.new(0, 0, -3.05, 0, 0, 1, 1, 0, 0, 0, 1, 0)
+	elseif weaponId == "Revolver" then
+		local h = Instance.new("Part")
+		h.Name = "Handle"
+		h.Size = Vector3.new(0.26, 0.32, 1.7)
+		h.Color = Color3.fromRGB(150, 150, 158)
+		h.Material = Enum.Material.Metal
+		h.Reflectance = 0.15
+		h.CanCollide = false
+		h.Massless = true
+		h.Parent = tool
+		local cyl = Instance.new("Part")
+		cyl.Shape = Enum.PartType.Cylinder
+		cyl.Size = Vector3.new(0.5, 0.48, 0.48)
+		cyl.Color = Color3.fromRGB(120, 120, 128)
+		cyl.Material = Enum.Material.Metal
+		weldTo(h, cyl, CFrame.new(0, -0.08, 0.25) * CFrame.Angles(0, math.pi / 2, 0))
+		local grip = Instance.new("Part")
+		grip.Size = Vector3.new(0.26, 0.85, 0.42)
+		grip.Color = Color3.fromRGB(70, 40, 25)
+		grip.Material = Enum.Material.Wood
+		weldTo(h, grip, CFrame.new(0, -0.55, 0.62) * CFrame.Angles(math.rad(-18), 0, 0))
+		local muzzle = Instance.new("Attachment")
+		muzzle.Name = "Muzzle"
+		muzzle.Position = Vector3.new(0, 0.05, -0.9)
+		muzzle.Parent = h
+		tool.Grip = CFrame.new(0, -0.55, 0.62)
+	end
+	return tool
+end
+
+-- 持っている武器を StarterGear と今のリュックに入れる
+local function grantWeapon(player, weaponId)
+	local function has(container)
+		if not container then
+			return false
+		end
+		for _, t in ipairs(container:GetChildren()) do
+			if t:IsA("Tool") and t:GetAttribute("WeaponId") == weaponId then
+				return true
+			end
+		end
+		return false
+	end
+	local gear = player:FindFirstChild("StarterGear")
+	if gear and not has(gear) then
+		makeTool(weaponId).Parent = gear
+	end
+	local bp = player:FindFirstChildOfClass("Backpack")
+	if bp and not has(bp) and not has(player.Character) then
+		makeTool(weaponId).Parent = bp
+	end
+end
+
+-- 金を担ぐ（遅くなる・背中に袋）
+local function setCarry(player, amount)
+	player:SetAttribute("CarryLoot", amount)
+	local ch = player.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = amount > 0 and Config.CARRY_WALKSPEED or 16
+	end
+	local old = ch and ch:FindFirstChild("LootBag")
+	if old then
+		old:Destroy()
+	end
+	if amount > 0 and ch then
+		local torso = ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso")
+		if torso then
+			local bag = Instance.new("Part")
+			bag.Name = "LootBag"
+			bag.Size = Vector3.new(1.6, 1.7, 1)
+			bag.Color = Color3.fromRGB(196, 160, 90)
+			bag.Material = Enum.Material.Fabric
+			bag.CanCollide = false
+			bag.CanQuery = false
+			bag.Massless = true
+			bag.CFrame = torso.CFrame * CFrame.new(0, 0, torso.Size.Z / 2 + 0.5)
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = torso
+			weld.Part1 = bag
+			weld.Parent = bag
+			local sg = Instance.new("SurfaceGui")
+			sg.Face = Enum.NormalId.Back
+			local t = Instance.new("TextLabel")
+			t.Size = UDim2.fromScale(1, 1)
+			t.BackgroundTransparency = 1
+			t.Text = "¥"
+			t.TextScaled = true
+			t.Font = Enum.Font.GothamBlack
+			t.TextColor3 = Color3.fromRGB(40, 30, 20)
+			t.Parent = sg
+			sg.Parent = bag
+			bag.Parent = ch
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- プレイヤーごとの状態
+--------------------------------------------------------------------------------
+local pstate = {}
+local function state(player)
+	local s = pstate[player]
+	if not s then
+		s = {
+			combo = 0,
+			lastAttack = 0,
+			lastShot = -10,
+			lastParry = -10,
+			reloadUntil = 0,
+			busy = false,
+			claimed = {},
+		}
+		pstate[player] = s
+	end
+	return s
+end
+local function statsOf(player)
+	return {
+		money = getMoney(player),
+		turf = player:GetAttribute("TurfClaimed") or 0,
+		raids = player:GetAttribute("RaidsDone") or 0,
+	}
+end
+local function mentorName(rankDef, plot)
+	local m = rankDef.mentor
+	return m.title .. " " .. (m.name or (plot and plot.family.boss) or "")
+end
+
+--------------------------------------------------------------------------------
+-- 突撃（自分の事務所が襲われる）
+--------------------------------------------------------------------------------
+local function raidWaypoints(plot)
+	local hq = plot.hq
+	return { plot.streetPoint, hq.doorOut, hq.inside, hq.vaultApproach }
+end
+
+local function endRaid(plot, result)
+	local rd = plot.raid
+	local owner = plot.owner
+	for _, npc in ipairs(rd.raiders) do
+		if npc.hum.Health > 0 and npc.model.Parent then
+			R.FX:FireAllClients("poof", { pos = npc.root.Position })
+			removeNPC(npc)
+		end
+	end
+	rd.raiders = {}
+	rd.state = "idle"
+	rd.steal = 0
+	rd.nextAt = os.clock() + randRange(Config.RAID_INTERVAL)
+	if plot.hq and plot.hq.vaultLabel then
+		plot.hq.vaultLabel.Text = ""
+	end
+	if not owner or not owner.Parent then
+		return
+	end
+	if result == "defended" then
+		addMoney(owner, Config.RAID_DEFEND_REWARD)
+		R.Raid:FireClient(owner, "ended", "defended", Config.RAID_DEFEND_REWARD)
+	elseif result == "stolen" then
+		local amount = math.floor(getMoney(owner) * Config.RAID_STEAL_RATIO)
+		addMoney(owner, -amount)
+		R.Raid:FireClient(owner, "ended", "stolen", amount)
+	else
+		R.Raid:FireClient(owner, "ended", "timeout", 0)
+	end
+end
+
+local function startRaiders(plot)
+	local rd = plot.raid
+	for i = 1, Config.RAID_RAIDERS do
+		task.spawn(function()
+			local cf = CFrame.new(world.raidSpawn + Vector3.new((i - (Config.RAID_RAIDERS + 1) / 2) * 4, 0, 0))
+			local npc = spawnNPC("Raider", cf, { display = Config.RIVAL.kanji .. " 突撃班" })
+			rd.spawned += 1
+			if not npc then
+				return
+			end
+			if plot.raid ~= rd or rd.state ~= "active" or not plot.hq then
+				removeNPC(npc)
+				return
+			end
+			npc.waypoints = raidWaypoints(plot)
+			npc.wpIndex = 1
+			local hl = Instance.new("Highlight")
+			hl.FillColor = Color3.fromRGB(255, 40, 40)
+			hl.FillTransparency = 0.8
+			hl.OutlineColor = Color3.fromRGB(255, 80, 80)
+			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			hl.Parent = npc.model
+			table.insert(rd.raiders, npc)
+		end)
+	end
+end
+
+local function tickRaid(plot, dt)
+	local owner = plot.owner
+	local rd = plot.raid
+	if not owner or not plot.hq or not plot.hq.vault then
+		return
+	end
+	local t = os.clock()
+	if rd.state == "idle" then
+		if t >= rd.nextAt then
+			rd.state = "warning"
+			rd.startAt = t + Config.RAID_WARNING
+			R.Raid:FireClient(owner, "warning", Config.RAID_WARNING)
+			local ally = allyOf(owner)
+			if ally then
+				toast(ally, Text.allyRaid:format(plot.family.kanji), "bad")
+			end
+		end
+	elseif rd.state == "warning" then
+		if t >= rd.startAt then
+			rd.state = "active"
+			rd.endAt = t + Config.RAID_TIMEOUT
+			rd.steal = 0
+			rd.spawned = 0
+			rd.raiders = {}
+			startRaiders(plot)
+			R.Raid:FireClient(owner, "started")
+		end
+	elseif rd.state == "active" then
+		local alive = 0
+		local stealing = false
+		local vaultPos = plot.hq.vault.Position
+		for _, npc in ipairs(rd.raiders) do
+			if npc.hum.Health > 0 and npc.model.Parent then
+				alive += 1
+				if flat(npc.root.Position - vaultPos).Magnitude < 7 and not isStaggered(npc.model) then
+					stealing = true
+				end
+			end
+		end
+		if rd.spawned >= Config.RAID_RAIDERS and alive == 0 then
+			endRaid(plot, "defended")
+			return
+		end
+		if t >= rd.endAt then
+			endRaid(plot, "timeout")
+			return
+		end
+		if stealing then
+			rd.steal += dt
+		else
+			rd.steal = math.max(0, rd.steal - dt * 0.5)
+		end
+		if plot.hq.vaultLabel then
+			if rd.steal > 0 then
+				plot.hq.vaultLabel.Text =
+					string.format("STEALING %d%%", math.floor(rd.steal / Config.RAID_STEAL_TIME * 100))
+			else
+				plot.hq.vaultLabel.Text = "RAID!"
+			end
+		end
+		if rd.steal >= Config.RAID_STEAL_TIME then
+			endRaid(plot, "stolen")
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 上の人との会話・出世
+--------------------------------------------------------------------------------
+local function openDialog(player)
+	local plot = plotOf(player)
+	local rank = getRank(player)
+	local nextRank = Config.Ranks[rank + 1]
+	if not nextRank then
+		R.Dialog:FireClient(player, { mentor = "", line = "You run this family now.", done = true })
+		return
+	end
+	local stats = statsOf(player)
+	local have, need = Config.TrialProgress(nextRank, stats)
+	R.Dialog:FireClient(player, {
+		mentor = mentorName(nextRank, plot),
+		line = nextRank.mentor.line,
+		nextKanji = nextRank.kanji,
+		nextId = nextRank.id,
+		cost = nextRank.cost,
+		trialText = nextRank.trial and nextRank.trial.text or "",
+		have = have,
+		need = need,
+		money = stats.money,
+		comingSoon = nextRank.comingSoon == true,
+	})
+end
+
+--------------------------------------------------------------------------------
+-- 子分（雇うとついてきて一緒に戦う。やられても時間で事務所に戻る）
+--------------------------------------------------------------------------------
+local henchmen = {} -- [player] = { list = {npc}, respawnAt = {時刻}, spawning = 0 }
+
+local function henchState(player)
+	local hs = henchmen[player]
+	if not hs then
+		hs = { list = {}, respawnAt = {}, spawning = 0 }
+		henchmen[player] = hs
+	end
+	return hs
+end
+
+local function henchAlive(player)
+	local hs = henchmen[player]
+	if not hs then
+		return {}
+	end
+	local alive = {}
+	for _, npc in ipairs(hs.list) do
+		if npc.hum.Health > 0 and npc.model.Parent then
+			table.insert(alive, npc)
+		end
+	end
+	hs.list = alive
+	return alive
+end
+
+local function spawnHenchman(player)
+	local plot = plotOf(player)
+	if not plot or not plot.hq or not plot.hq.spawn then
+		return
+	end
+	local hs = henchState(player)
+	hs.spawning += 1
+	task.spawn(function()
+		local used = {}
+		for _, n in ipairs(hs.list) do
+			used[n.slot] = true
+		end
+		local slot = 1
+		while used[slot] do
+			slot += 1
+		end
+		local colors = lookFor("Family")
+		local c = plot.family.color
+		colors.top = Color3.new(c.R * 0.3, c.G * 0.3, c.B * 0.3)
+		colors.glasses = math.random() < 0.5
+		local cf = plot.hq.spawn.CFrame * CFrame.new(slot * 2 - 4, 0, 2)
+		local npc = spawnNPC("Henchman", cf, {
+			display = plot.family.kanji .. " 子分",
+			colors = colors,
+			hostile = false,
+			onDied = function()
+				if player.Parent then
+					table.insert(hs.respawnAt, os.clock() + Config.HENCHMAN_RESPAWN)
+					toast(player, Text.henchDown:format(Config.HENCHMAN_RESPAWN), "bad")
+				end
+			end,
+		})
+		hs.spawning -= 1
+		if not npc then
+			return
+		end
+		if not player.Parent then
+			removeNPC(npc)
+			return
+		end
+		npc.owner = player
+		npc.slot = slot
+		npc.model:SetAttribute("OwnerUserId", player.UserId)
+		table.insert(hs.list, npc)
+	end)
+end
+
+local function henchMax(player)
+	return Config.HENCHMAN_MAX[getRank(player)] or 0
+end
+
+local function recruitHenchman(player)
+	local max = henchMax(player)
+	if max <= 0 then
+		toast(player, Text.henchLocked, "bad")
+		return
+	end
+	local owned = player:GetAttribute("Henchmen") or 0
+	if owned >= max then
+		toast(player, Text.henchFull:format(owned, max), "bad")
+		return
+	end
+	if getMoney(player) < Config.HENCHMAN_COST then
+		toast(player, Text.notEnoughMoney, "bad")
+		return
+	end
+	addMoney(player, -Config.HENCHMAN_COST)
+	player:SetAttribute("Henchmen", owned + 1)
+	spawnHenchman(player)
+	toast(player, Text.recruited:format(owned + 1, max), "good")
+end
+
+-- 親分が殴られたら、子分がその相手に向かう
+onOwnerHit = function(victim, attackerModel)
+	for _, npc in ipairs(henchAlive(victim)) do
+		if not npc.forced then
+			npc.forced = attackerModel
+		end
+	end
+end
+
+-- 親分が殴った相手に子分も加勢する
+local function henchAssist(player, target)
+	if not target then
+		return
+	end
+	for _, npc in ipairs(henchAlive(player)) do
+		npc.forced = target
+	end
+end
+
+-- 1秒ごと: やられた子分を戻す・数を合わせる
+local function tickHenchmen(player)
+	local hs = henchState(player)
+	local owned = player:GetAttribute("Henchmen") or 0
+	local t = os.clock()
+	local waiting = {}
+	local due = 0
+	for _, at in ipairs(hs.respawnAt) do
+		if t >= at then
+			due += 1
+		else
+			table.insert(waiting, at)
+		end
+	end
+	hs.respawnAt = waiting
+	local have = #henchAlive(player) + hs.spawning + #waiting
+	for _ = 1, math.min(due, owned - have) do
+		spawnHenchman(player)
+		have += 1
+	end
+	-- 数が足りない（入ってきたばかり等）
+	while have < owned do
+		spawnHenchman(player)
+		have += 1
+	end
+end
+
+local function clearHenchmen(player)
+	local hs = henchmen[player]
+	if hs then
+		for _, npc in ipairs(hs.list) do
+			removeNPC(npc)
+		end
+	end
+	henchmen[player] = nil
+end
+
+--------------------------------------------------------------------------------
+-- 事務所を建てる / 建て直す
+--------------------------------------------------------------------------------
+local function onStash(plot, player: Player)
+	if player ~= plot.owner then
+		return
+	end
+	local amount = player:GetAttribute("CarryLoot") or 0
+	if amount <= 0 then
+		return
+	end
+	setCarry(player, 0)
+	addMoney(player, amount)
+	player:SetAttribute("RaidsDone", (player:GetAttribute("RaidsDone") or 0) + 1)
+	toast(player, Text.lootStashed:format(fmt(amount)), "money")
+	local st = state(player)
+	local partner = st.jointWith
+	st.jointWith = nil
+	if partner and partner.Parent and allyOf(player) == partner then
+		local share = math.floor(amount * Config.ALLY_JOINT_BONUS)
+		addMoney(partner, share)
+		partner:SetAttribute("RaidsDone", (partner:GetAttribute("RaidsDone") or 0) + 1)
+		toast(partner, Text.allyShare:format(player.DisplayName, fmt(share)), "money")
+	end
+	R.FX:FireClient(player, "cash", { pos = plot.hq.vault.Position, amount = amount })
+end
+
+local function buildPlotHQ(plot)
+	plot.token += 1
+	local token = plot.token
+	if plot.hq then
+		plot.hq.model:Destroy()
+		plot.hq = nil
+	end
+	for _, npc in ipairs(plot.hqNPCs) do
+		removeNPC(npc)
+	end
+	plot.hqNPCs = {}
+
+	local owner = plot.owner
+	if not owner then
+		plot.hq = World.buildEmptyLot(plot.origin)
+		return
+	end
+	local rank = getRank(owner)
+	local level = Config.Ranks[rank].hq
+	local hq = World.buildHQ(plot.origin, level, plot.family, "HQ_" .. plot.index, { spawn = true })
+	plot.hq = hq
+	owner.RespawnLocation = hq.spawn
+
+	-- 金庫（奪った金をしまう）
+	local stash = makePrompt(hq.vault, Text.stash, plot.family.kanji, 0.5, Enum.KeyCode.E, 10)
+	stash:SetAttribute("OwnerUserId", owner.UserId)
+	stash:SetAttribute("CarryOnly", true)
+	stash.Triggered:Connect(function(player)
+		onStash(plot, player)
+	end)
+	local bb = billboard(hq.vault, 4.5, 200, 40)
+	hq.vaultLabel = bbLabel(bb, 0, 1, "", Color3.fromRGB(255, 80, 80), Enum.Font.GothamBlack)
+
+	-- 突撃の最中なら、突撃班の行き先を新しい建物に合わせる
+	if plot.raid.state == "active" then
+		for _, npc in ipairs(plot.raid.raiders) do
+			npc.waypoints = raidWaypoints(plot)
+			npc.wpIndex = math.min(npc.wpIndex or 1, #npc.waypoints)
+		end
+	end
+
+	-- 中にいたら入口に移す（壁に埋まらないように）
+	local _, r = charParts(owner.Character)
+	if r and inLot(plot, r.Position) then
+		owner.Character:PivotTo(hq.spawn.CFrame + Vector3.new(0, 3, 0))
+	end
+
+	-- 組の人たち
+	task.spawn(function()
+		local list = {}
+		local nextRank = Config.Ranks[rank + 1]
+		if nextRank then
+			table.insert(list, { key = "mentor", display = mentorName(nextRank, plot), talk = true })
+		end
+		if level >= 2 then
+			table.insert(
+				list,
+				{ key = "boss", display = "組長 " .. plot.family.boss, glasses = true, recruit = true }
+			)
+		end
+		if level >= 3 then
+			table.insert(list, { key = "guard", display = plot.family.kanji .. " 組員" })
+		end
+		for _, entry in ipairs(list) do
+			if plot.token ~= token then
+				return
+			end
+			local colors = lookFor("Family")
+			colors.glasses = entry.glasses
+			local npc =
+				spawnNPC("Family", hq.npc[entry.key], { anchored = true, display = entry.display, colors = colors })
+			if plot.token ~= token then
+				removeNPC(npc)
+				return
+			end
+			if npc then
+				table.insert(plot.hqNPCs, npc)
+				if entry.recruit then
+					local pp =
+						makePrompt(npc.root, Text.recruit, "¥" .. fmt(Config.HENCHMAN_COST), 0.6, Enum.KeyCode.T, 10)
+					pp:SetAttribute("OwnerUserId", owner.UserId)
+					pp.Triggered:Connect(function(player)
+						if player == plot.owner then
+							recruitHenchman(player)
+						end
+					end)
+				end
+				if entry.talk then
+					local pp = makePrompt(npc.root, Text.talk, entry.display, 0, Enum.KeyCode.E, 10)
+					pp:SetAttribute("OwnerUserId", owner.UserId)
+					pp.Triggered:Connect(function(player)
+						if player == plot.owner then
+							openDialog(player)
+						end
+					end)
+				end
+			end
+		end
+	end)
+end
+
+R.Promote.OnServerInvoke = function(player)
+	local plot = plotOf(player)
+	if not plot then
+		return false, Text.noPlot
+	end
+	local rank = getRank(player)
+	local nextRank = Config.Ranks[rank + 1]
+	if not nextRank then
+		return false, "You are already at the top."
+	end
+	if nextRank.comingSoon then
+		return false, Text.comingSoon
+	end
+	local have, need = Config.TrialProgress(nextRank, statsOf(player))
+	if have < need then
+		return false, "Finish the trial first."
+	end
+	if getMoney(player) < nextRank.cost then
+		return false, Text.notEnoughMoney
+	end
+	addMoney(player, -nextRank.cost)
+	player:SetAttribute("Rank", rank + 1)
+	buildPlotHQ(plot)
+	R.Promoted:FireClient(player, rank + 1)
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other ~= player then
+			toast(
+				other,
+				string.format("%s (%s) became %s!", player.DisplayName, plot.family.kanji, nextRank.kanji),
+				"info"
+			)
+		end
+	end
+	return true
+end
+
+--------------------------------------------------------------------------------
+-- 店と縄張り
+--------------------------------------------------------------------------------
+local shops = {}
+
+local function setShopOwner(s, player)
+	s.owner = player
+	s.accrued = 0
+	if s.flag then
+		s.flag:Destroy()
+		s.flag = nil
+	end
+	local plot = player and plotOf(player)
+	if player and plot then
+		s.flag = World.makeFlag(s.spot.flagCF, plot.family)
+		s.ownerLabel.Text = plot.family.kanji .. "  " .. player.DisplayName
+		s.ownerLabel.TextColor3 = plot.family.color
+	else
+		s.ownerLabel.Text = Text.noTurf
+		s.ownerLabel.TextColor3 = Color3.fromRGB(170, 170, 170)
+	end
+	s.collectPrompt:SetAttribute("OwnerUserId", player and player.UserId or 0)
+	s.collectPrompt.ObjectText = "¥0"
+	s.claimPrompt:SetAttribute("HideForUserId", player and player.UserId or 0)
+	s.claimPrompt:SetAttribute("HideForAllyOf", player and player.UserId or 0)
+	s.claimPrompt.ActionText = player and Text.takeOver or Text.claim
+	s.claimPrompt.HoldDuration = player and Config.TAKEOVER_HOLD or 1.5
+	-- 持ち主がいなくなったらチンピラが戻ってくる
+	s.thugs.active = player == nil
+	if not player then
+		local t = os.clock()
+		for i = 1, s.thugs.count do
+			s.thugs.respawnAt[i] = t + 8
+		end
+	end
+end
+
+for _, spot in ipairs(world.shops) do
+	local def = Config.ShopTypes[spot.typeId]
+	local s = {
+		spot = spot,
+		def = def,
+		owner = nil,
+		accrued = 0,
+		thugs = newSlots(def.thugs, "Thug", spot.thugCFs, "チンピラ", Config.THUG_RESPAWN),
+	}
+	local bb = billboard(spot.labelPart, 6.5, 220, 70)
+	bbLabel(bb, 0, 0.45, def.kanji, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	bbLabel(
+		bb,
+		0.45,
+		0.25,
+		string.format("¥%d/min  ·  %s+", def.fee, Config.Ranks[def.minRank].kanji),
+		Color3.fromRGB(240, 200, 90)
+	)
+	s.ownerLabel = bbLabel(bb, 0.72, 0.28, Text.noTurf, Color3.fromRGB(170, 170, 170))
+
+	s.claimPrompt = makePrompt(spot.promptPart, Text.claim, def.kanji, 1.5, Enum.KeyCode.E, 10)
+	s.claimPrompt:SetAttribute("HideForUserId", 0)
+	s.collectPrompt = makePrompt(spot.promptPart, Text.collect, "¥0", 0, Enum.KeyCode.E, 10)
+	s.collectPrompt:SetAttribute("OwnerUserId", 0)
+
+	s.claimPrompt.Triggered:Connect(function(player)
+		if s.owner == player then
+			return
+		end
+		if s.owner and allyOf(player) == s.owner then
+			toast(player, Text.allyTurf, "bad")
+			return
+		end
+		if slotsAlive(s.thugs) > 0 then
+			toast(player, Text.thugsFirst, "bad")
+			return
+		end
+		if getRank(player) < def.minRank then
+			local need = Config.Ranks[def.minRank]
+			toast(player, Text.rankTooLow:format(need.kanji .. " (" .. need.id .. ")"), "bad")
+			return
+		end
+		local plot = plotOf(player)
+		if not plot then
+			toast(player, Text.noPlot, "bad")
+			return
+		end
+		local prev = s.owner
+		setShopOwner(s, player)
+		local st = state(player)
+		if not st.claimed[spot.id] then
+			st.claimed[spot.id] = true
+			player:SetAttribute("TurfClaimed", (player:GetAttribute("TurfClaimed") or 0) + 1)
+		end
+		toast(player, Text.turfTaken:format(def.kanji), "good")
+		if prev and prev ~= player then
+			toast(prev, Text.turfLost:format(def.kanji, player.DisplayName), "bad")
+		end
+		R.FX:FireAllClients("claim", { pos = spot.promptPart.Position, color = plot.family.color })
+	end)
+
+	s.collectPrompt.Triggered:Connect(function(player)
+		if s.owner ~= player then
+			return
+		end
+		local amount = math.floor(s.accrued)
+		if amount <= 0 then
+			return
+		end
+		s.accrued -= amount
+		addMoney(player, amount)
+		s.collectPrompt.ObjectText = "¥" .. fmt(s.accrued)
+		R.FX:FireClient(player, "cash", { pos = spot.promptPart.Position, amount = amount })
+	end)
+
+	table.insert(shops, s)
+end
+
+--------------------------------------------------------------------------------
+-- 黒鉄組の本部と金庫
+--------------------------------------------------------------------------------
+local rival = {
+	hq = World.buildHQ(world.rival.origin, 4, Config.RIVAL, "HQ_Kurogane", { spawn = false }),
+	readyAt = 0,
+}
+rival.guards = newSlots(
+	Config.RIVAL_GUARDS,
+	"Guard",
+	{ rival.hq.npc.door1, rival.hq.npc.door2, rival.hq.npc.inner },
+	Config.RIVAL.kanji .. " 組員",
+	Config.GUARD_RESPAWN
+)
+do
+	local bb = billboard(rival.hq.vault, 4.5, 220, 46)
+	bbLabel(bb, 0, 0.55, Config.RIVAL.kanji .. "の金庫", Color3.fromRGB(150, 200, 255), Enum.Font.GothamBlack)
+	rival.statusLabel = bbLabel(bb, 0.55, 0.45, "FULL", Color3.fromRGB(240, 200, 90))
+end
+local crackPrompt = makePrompt(rival.hq.vault, Text.crack, Config.RIVAL.kanji, Config.CRACK_TIME, Enum.KeyCode.E, 9)
+crackPrompt:SetAttribute("NoCarry", true)
+crackPrompt.Triggered:Connect(function(player)
+	if (player:GetAttribute("CarryLoot") or 0) > 0 then
+		return
+	end
+	if not plotOf(player) then
+		toast(player, Text.noPlot, "bad")
+		return
+	end
+	local t = os.clock()
+	if t < rival.readyAt then
+		toast(player, Text.safeEmpty:format(math.ceil(rival.readyAt - t)), "bad")
+		return
+	end
+	rival.readyAt = t + Config.RIVAL_VAULT_COOLDOWN
+	local amount = math.floor(Config.RIVAL_VAULT_LOOT * rankMult(player))
+	-- 兄弟分が近くにいれば合同の仕事（取り分アップ、兄弟分にも分け前）
+	local st = state(player)
+	st.jointWith = nil
+	local ally = allyOf(player)
+	local _, aroot = charParts(ally and ally.Character)
+	if aroot and (aroot.Position - rival.hq.vault.Position).Magnitude <= Config.ALLY_JOINT_RANGE then
+		st.jointWith = ally
+		amount = math.floor(amount * (1 + Config.ALLY_JOINT_BONUS))
+		local pct = math.floor(Config.ALLY_JOINT_BONUS * 100 + 0.5)
+		toast(player, Text.jointJob:format(ally.DisplayName, pct), "good")
+		toast(ally, Text.jointJob:format(player.DisplayName, pct), "good")
+	end
+	setCarry(player, amount)
+	toast(player, Text.lootTaken:format(fmt(amount)), "money")
+	for _, npc in pairs(rival.guards.npcs) do
+		npc.forced = player.Character
+	end
+	R.FX:FireAllClients("alarm", { pos = rival.hq.vault.Position })
+end)
+
+--------------------------------------------------------------------------------
+-- 骨董屋 / 闇の武器商人
+--------------------------------------------------------------------------------
+local shopPlaces = { antique = world.antique.promptPart.Position, black = world.merchantCF.Position }
+
+local function ownsWeapon(player, weaponId)
+	local w = Config.Weapons[weaponId]
+	return w ~= nil and (w.ownAttr == nil or player:GetAttribute(w.ownAttr) == true)
+end
+
+local function itemStatus(player, itemId)
+	local item = Config.Items[itemId]
+	if item.grants and ownsWeapon(player, item.grants) then
+		return "owned", "Owned"
+	end
+	if item.minRank and getRank(player) < item.minRank then
+		return "locked", Config.Ranks[item.minRank].kanji .. "+"
+	end
+	if item.ammoFor and not ownsWeapon(player, item.ammoFor) then
+		return "locked", "Needs " .. Config.Weapons[item.ammoFor].name:lower()
+	end
+	if getMoney(player) < itemPrice(item) then
+		return "poor", Text.notEnoughMoney
+	end
+	return "ok", ""
+end
+
+local function catalogView(player, catalogId)
+	local cat = Config.Catalogs[catalogId]
+	local items = {}
+	for _, id in ipairs(cat.items) do
+		local item = Config.Items[id]
+		local status, note = itemStatus(player, id)
+		table.insert(items, {
+			id = id,
+			name = item.name,
+			kanji = item.kanji,
+			price = itemPrice(item),
+			sale = itemPrice(item) < item.price,
+			desc = item.desc,
+			status = status,
+			note = note,
+		})
+	end
+	return { id = catalogId, title = cat.title, kanji = cat.kanji, items = items }
+end
+
+local function nearShop(player, catalogId)
+	local _, r = charParts(player.Character)
+	return r ~= nil and (r.Position - shopPlaces[catalogId]).Magnitude < 25
+end
+
+R.Buy.OnServerInvoke = function(player, catalogId, itemId)
+	if type(catalogId) ~= "string" or type(itemId) ~= "string" then
+		return false, "?"
+	end
+	local cat = Config.Catalogs[catalogId]
+	if not cat or not table.find(cat.items, itemId) then
+		return false, "?"
+	end
+	if not nearShop(player, catalogId) then
+		return false, "Too far from the shop.", catalogView(player, catalogId)
+	end
+	local status, note = itemStatus(player, itemId)
+	if status ~= "ok" then
+		return false, note, catalogView(player, catalogId)
+	end
+	local item = Config.Items[itemId]
+	addMoney(player, -itemPrice(item))
+	if item.grants then
+		local w = Config.Weapons[item.grants]
+		player:SetAttribute(w.ownAttr, true)
+		if w.gun then
+			player:SetAttribute(w.magAttr, w.magazine)
+		end
+		grantWeapon(player, item.grants)
+	elseif item.ammoFor then
+		local w = Config.Weapons[item.ammoFor]
+		player:SetAttribute(w.ammoAttr, (player:GetAttribute(w.ammoAttr) or 0) + item.count)
+	end
+	return true, "Bought " .. item.name .. "!", catalogView(player, catalogId)
+end
+
+local antiquePrompt = makePrompt(world.antique.promptPart, Text.browse, "骨董屋", 0, Enum.KeyCode.E, 10)
+antiquePrompt.Triggered:Connect(function(player)
+	R.OpenShop:FireClient(player, catalogView(player, "antique"))
+end)
+task.spawn(function()
+	local merchant = spawnNPC("Merchant", world.merchantCF, { anchored = true, display = "闇の武器商人" })
+	if merchant then
+		local pp = makePrompt(merchant.root, Text.browse, "闇の武器商人", 0, Enum.KeyCode.E, 10)
+		pp.Triggered:Connect(function(player)
+			R.OpenShop:FireClient(player, catalogView(player, "black"))
+		end)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 近接攻撃
+--------------------------------------------------------------------------------
+local function equippedWeapon(player, weaponId)
+	local ch = player.Character
+	local hum, root = charParts(ch)
+	if not hum or not root or hum.Health <= 0 then
+		return nil
+	end
+	local tool = ch:FindFirstChildOfClass("Tool")
+	if not tool or tool:GetAttribute("WeaponId") ~= weaponId then
+		return nil
+	end
+	return ch, root, tool
+end
+
+R.Attack.OnServerEvent:Connect(function(player, weaponId, targetModel)
+	if type(weaponId) ~= "string" then
+		return
+	end
+	local w = Config.Weapons[weaponId]
+	if not w or not w.melee then
+		return
+	end
+	local ch, root = equippedWeapon(player, weaponId)
+	if not ch then
+		return
+	end
+	local st = state(player)
+	local t = os.clock()
+	if t - st.lastAttack < w.cooldown * 0.85 then
+		return
+	end
+	if isStaggered(ch) then
+		return
+	end
+	if t - st.lastAttack > Config.COMBO_RESET then
+		st.combo = 1
+	else
+		st.combo = st.combo % #w.damage + 1
+	end
+	st.lastAttack = t
+
+	local target = nil
+	if isHostile(player, targetModel) then
+		local _, tr = charParts(targetModel)
+		if tr and (tr.Position - root.Position).Magnitude <= w.range + 3 then
+			target = targetModel
+		end
+	end
+	if not target then
+		target = nearestHostile(player, root.Position, w.range + 1)
+	end
+	if target then
+		henchAssist(player, target)
+		local heavy = st.combo == #w.damage
+		dealDamage(
+			player,
+			ch,
+			target,
+			w.damage[st.combo],
+			w.knockback * (heavy and 1.8 or 1),
+			w.stagger * (heavy and 1.5 or 1),
+			heavy and "heavy" or weaponId
+		)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- ピストル
+--------------------------------------------------------------------------------
+local function canShootHere(player, pos)
+	if Config.IsSafeZone(pos) then
+		return false
+	end
+	local plot = plotOf(player)
+	-- 自分の事務所の中では撃てない（ただし突撃されている最中は撃てる）
+	if plot and inLot(plot, pos) and plot.raid.state ~= "active" then
+		return false
+	end
+	return true
+end
+
+local function startReload(player, weaponId)
+	local st = state(player)
+	if os.clock() < st.reloadUntil then
+		return
+	end
+	local w = Config.Weapons[weaponId]
+	local mag = player:GetAttribute(w.magAttr) or 0
+	local ammo = player:GetAttribute(w.ammoAttr) or 0
+	if mag >= w.magazine or ammo <= 0 then
+		return
+	end
+	st.reloadUntil = os.clock() + w.reloadTime
+	R.FX:FireClient(player, "reload", { time = w.reloadTime })
+	task.delay(w.reloadTime, function()
+		if not player.Parent then
+			return
+		end
+		local curMag = player:GetAttribute(w.magAttr) or 0
+		local curAmmo = player:GetAttribute(w.ammoAttr) or 0
+		local n = math.min(w.magazine - curMag, curAmmo)
+		if n > 0 then
+			player:SetAttribute(w.magAttr, curMag + n)
+			player:SetAttribute(w.ammoAttr, curAmmo - n)
+		end
+	end)
+end
+
+local function fireGun(player, weaponId, targetModel, aimPos)
+	local w = Config.Weapons[weaponId]
+	local ch, root, tool = equippedWeapon(player, weaponId)
+	if not ch then
+		return
+	end
+	-- 構えている間に殴られてよろけたら撃てない（近距離は刀が有利）
+	if isStaggered(ch) then
+		R.FX:FireClient(player, "shotCancel", {})
+		return
+	end
+	local mag = player:GetAttribute(w.magAttr) or 0
+	if mag <= 0 then
+		return
+	end
+	player:SetAttribute(w.magAttr, mag - 1)
+
+	local head = ch:FindFirstChild("Head") or root
+	local handle = tool:FindFirstChild("Handle")
+	local muzzle = handle and handle:FindFirstChild("Muzzle")
+	local from = (muzzle and muzzle.WorldPosition) or head.Position
+	local rayOrigin = head.Position
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { ch }
+
+	local endPos, hitModel
+	if isHostile(player, targetModel) then
+		local _, tr = charParts(targetModel)
+		local dist = tr and (tr.Position - root.Position).Magnitude or math.huge
+		if tr and dist <= w.range then
+			local result = workspace:Raycast(rayOrigin, tr.Position - rayOrigin, params)
+			local clear = not result or result.Instance:IsDescendantOf(targetModel)
+			if not clear then
+				endPos = result.Position
+			elseif math.random() <= Config.Accuracy(dist, w) then
+				endPos = tr.Position
+				hitModel = targetModel
+			else
+				local miss = Vector3.new(math.random() - 0.5, math.random() * 0.6, math.random() - 0.5).Unit * 2.5
+				endPos = tr.Position + miss
+			end
+		end
+	end
+	if not endPos then
+		local dir = (typeof(aimPos) == "Vector3") and (aimPos - rayOrigin) or root.CFrame.LookVector
+		if dir.Magnitude < 0.1 then
+			dir = root.CFrame.LookVector
+		end
+		dir = dir.Unit * w.range
+		local result = workspace:Raycast(rayOrigin, dir, params)
+		if result then
+			endPos = result.Position
+			local model = result.Instance:FindFirstAncestorOfClass("Model")
+			while model and not model:FindFirstChildOfClass("Humanoid") and model.Parent ~= workspace do
+				model = model.Parent:FindFirstAncestorOfClass("Model")
+			end
+			if model and isHostile(player, model) then
+				local dist = (result.Position - root.Position).Magnitude
+				if math.random() <= Config.Accuracy(dist, w) then
+					hitModel = model
+				end
+			end
+		else
+			endPos = rayOrigin + dir
+		end
+	end
+	if hitModel then
+		local _, tr = charParts(hitModel)
+		local dist = tr and (tr.Position - root.Position).Magnitude or 99
+		local damage = w.damage
+		if dist < w.closeRange then
+			damage = math.floor(damage * w.closeMult)
+		end
+		dealDamage(player, ch, hitModel, damage, w.knockback, w.stagger, "bullet")
+		henchAssist(player, hitModel)
+	end
+	R.FX:FireAllClients("shot", {
+		from = from,
+		to = endPos,
+		hit = hitModel ~= nil,
+		userId = player.UserId,
+		heavy = weaponId == "Revolver",
+	})
+	if (player:GetAttribute(w.magAttr) or 0) <= 0 and (player:GetAttribute(w.ammoAttr) or 0) > 0 then
+		startReload(player, weaponId)
+	end
+end
+
+R.Shoot.OnServerEvent:Connect(function(player, weaponId, targetModel, aimPos)
+	if type(weaponId) ~= "string" then
+		return
+	end
+	local w = Config.Weapons[weaponId]
+	if not w or not w.gun then
+		return
+	end
+	if targetModel ~= nil and typeof(targetModel) ~= "Instance" then
+		return
+	end
+	if aimPos ~= nil and typeof(aimPos) ~= "Vector3" then
+		return
+	end
+	if not ownsWeapon(player, weaponId) then
+		return
+	end
+	local ch, root = equippedWeapon(player, weaponId)
+	if not ch then
+		return
+	end
+	local st = state(player)
+	local t = os.clock()
+	if st.busy or t < st.reloadUntil or isStaggered(ch) then
+		return
+	end
+	if not canShootHere(player, root.Position) then
+		toast(player, Text.noShootHere, "bad")
+		return
+	end
+	if (player:GetAttribute(w.magAttr) or 0) <= 0 then
+		if (player:GetAttribute(w.ammoAttr) or 0) > 0 then
+			startReload(player, weaponId)
+		else
+			toast(player, Text.outOfAmmo, "bad")
+		end
+		return
+	end
+	if t - st.lastShot < w.cooldown then
+		return
+	end
+	-- しばらく撃っていないと構えの時間がかかる
+	local draw = (t - st.lastShot > 1.5) and w.drawTime or 0
+	st.lastShot = t + draw
+	st.busy = true
+	if draw > 0 then
+		R.FX:FireAllClients("draw", { userId = player.UserId })
+	end
+	task.delay(draw, function()
+		st.busy = false
+		if player.Parent then
+			fireGun(player, weaponId, targetModel, aimPos)
+		end
+	end)
+end)
+
+R.Parry.OnServerEvent:Connect(function(player)
+	local ch = equippedWeapon(player, "Katana")
+	if not ch or isStaggered(ch) then
+		return
+	end
+	local st = state(player)
+	local t = os.clock()
+	if t - st.lastParry < Config.PARRY_COOLDOWN then
+		return
+	end
+	st.lastParry = t
+	ch:SetAttribute("ParryUntil", serverNow() + Config.PARRY_WINDOW)
+	R.FX:FireAllClients("guard", { userId = player.UserId })
+end)
+
+R.Reload.OnServerEvent:Connect(function(player)
+	local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
+	local id = tool and tool:GetAttribute("WeaponId")
+	local w = id and Config.Weapons[id]
+	if w and w.gun and ownsWeapon(player, id) then
+		startReload(player, id)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- セーブ / ロード（DataStore）
+--------------------------------------------------------------------------------
+local store = nil
+if Config.SAVE_ENABLED then
+	local ok, result = pcall(function()
+		return game:GetService("DataStoreService"):GetDataStore(Config.SAVE_KEY)
+	end)
+	if ok then
+		store = result
+	else
+		warn("[Mafia] Saving is off (DataStore unavailable):", result)
+	end
+end
+-- 保存する属性（数値 / true・false）
+local SAVED_NUMBERS = { "Money", "Rank", "TurfClaimed", "RaidsDone", "Henchmen" }
+local SAVED_FLAGS = {}
+for _, w in pairs(Config.Weapons) do
+	if w.ownAttr then
+		table.insert(SAVED_FLAGS, w.ownAttr)
+	end
+	if w.gun then
+		table.insert(SAVED_NUMBERS, w.ammoAttr)
+		table.insert(SAVED_NUMBERS, w.magAttr)
+	end
+end
+local loaded = {} -- [player] = true（読み込みが終わった人だけ保存する。失敗したデータで上書きしないため）
+
+local IS_STUDIO = RunService:IsStudio()
+local function storeCall(fn)
+	if not store then
+		return false, "no store"
+	end
+	local ok, result
+	-- Studio では1回だけ試す（API アクセスがオフだと毎回待たされるため）
+	for attempt = 1, IS_STUDIO and 1 or 3 do
+		ok, result = pcall(fn)
+		if ok then
+			return true, result
+		end
+		task.wait(attempt)
+	end
+	return false, result
+end
+
+local function loadData(player)
+	if not store then
+		loaded[player] = true
+		return nil
+	end
+	local ok, data = storeCall(function()
+		return store:GetAsync("u" .. player.UserId)
+	end)
+	if not ok then
+		if IS_STUDIO then
+			-- Studio で API アクセスがオフ → このテスト中はセーブなしで遊ぶ
+			warn("[Mafia] Saving is off in this Studio test (turn on Studio Access to API Services to test saving).")
+			store = nil
+			loaded[player] = true
+			return nil
+		end
+		warn("[Mafia] Load failed for", player.Name, data)
+		-- 読めなかった人は保存しない（消えるのを防ぐ）
+		return nil
+	end
+	if player.Parent then
+		loaded[player] = true
+	end
+	return data
+end
+
+local function saveData(player)
+	if not store or not loaded[player] then
+		return
+	end
+	local data = { v = 1 }
+	for _, k in ipairs(SAVED_NUMBERS) do
+		data[k] = player:GetAttribute(k) or 0
+	end
+	for _, k in ipairs(SAVED_FLAGS) do
+		data[k] = player:GetAttribute(k) == true
+	end
+	local ok, err = storeCall(function()
+		store:SetAsync("u" .. player.UserId, data)
+	end)
+	if not ok then
+		warn("[Mafia] Save failed for", player.Name, err)
+	end
+end
+
+local function applyData(player, data)
+	if type(data) ~= "table" then
+		return
+	end
+	for _, k in ipairs(SAVED_NUMBERS) do
+		if type(data[k]) == "number" then
+			player:SetAttribute(k, data[k])
+		end
+	end
+	for _, k in ipairs(SAVED_FLAGS) do
+		if data[k] == true then
+			player:SetAttribute(k, true)
+		end
+	end
+	player:SetAttribute("Rank", math.clamp(math.floor(player:GetAttribute("Rank") or 1), 1, #Config.Ranks))
+	player:SetAttribute("Henchmen", math.min(player:GetAttribute("Henchmen") or 0, henchMax(player)))
+	for id, w in pairs(Config.Weapons) do
+		if w.ownAttr and player:GetAttribute(w.ownAttr) then
+			grantWeapon(player, id)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 頭の上の名札（組・役職・肩書き）
+--------------------------------------------------------------------------------
+local function refreshNameTag(player)
+	local ch = player.Character
+	local head = ch and ch:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	local bb = head:FindFirstChild("MafiaTag")
+	if not bb then
+		bb = Instance.new("BillboardGui")
+		bb.Name = "MafiaTag"
+		bb.Size = UDim2.fromOffset(220, 60)
+		bb.StudsOffset = Vector3.new(0, 2.7, 0)
+		bb.MaxDistance = 90
+		bb.LightInfluence = 0
+		bb.Parent = head
+		bbLabel(bb, 0, 0.3, "", Color3.new(1, 1, 1), Enum.Font.GothamBlack).Name = "Family"
+		bbLabel(bb, 0.3, 0.38, "", Color3.new(1, 1, 1), Enum.Font.GothamBold).Name = "PlayerName"
+		bbLabel(bb, 0.68, 0.32, "", Color3.new(1, 1, 1), Enum.Font.GothamBlack).Name = "Title"
+	end
+	local family = player:GetAttribute("FamilyKanji") or ""
+	local rankDef = Config.Ranks[getRank(player)]
+	local famLabel = bb:FindFirstChild("Family")
+	famLabel.Text = family ~= "" and (family .. "  " .. rankDef.kanji) or "流れ者"
+	famLabel.TextColor3 = player:GetAttribute("FamilyColor") or Color3.fromRGB(200, 200, 200)
+	bb:FindFirstChild("PlayerName").Text = player.DisplayName
+	local title = bb:FindFirstChild("Title")
+	local ally = allyOf(player)
+	if (player:GetAttribute("TraitorUntil") or 0) > serverNow() then
+		title.Text = Text.traitor
+		title.TextColor3 = Color3.fromRGB(255, 70, 60)
+	elseif ally then
+		title.Text = "盃  " .. (ally:GetAttribute("FamilyKanji") or "")
+		title.TextColor3 = Color3.fromRGB(240, 200, 90)
+	else
+		title.Text = ""
+	end
+end
+local function refreshAllTags()
+	for _, p in ipairs(Players:GetPlayers()) do
+		refreshNameTag(p)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 盃（同盟）
+--------------------------------------------------------------------------------
+local invites = {} -- [誘われた人] = { from = 誘った人, expires = 時刻 }
+
+local function allyInfo(p)
+	return {
+		userId = p.UserId,
+		name = p.DisplayName,
+		family = p:GetAttribute("FamilyKanji") or "",
+		color = p:GetAttribute("FamilyColor") or Color3.new(1, 1, 1),
+	}
+end
+
+local function setAllies(a, b)
+	a:SetAttribute("AllyUserId", b and b.UserId or 0)
+	if b then
+		b:SetAttribute("AllyUserId", a.UserId)
+	end
+end
+
+local function offerSakazuki(from: Player, to: Player)
+	if from == to or not to.Parent then
+		return
+	end
+	if (from:GetAttribute("FamilyKanji") or "") == "" or (to:GetAttribute("FamilyKanji") or "") == "" then
+		toast(from, Text.needFamily, "bad")
+		return
+	end
+	local st = state(from)
+	local wait = math.ceil((st.allyCooldownUntil or 0) - os.clock())
+	if wait > 0 then
+		toast(from, Text.cantAllyYet:format(wait), "bad")
+		return
+	end
+	if allyOf(from) or allyOf(to) then
+		toast(from, Text.alreadyAllied, "bad")
+		return
+	end
+	local inv = invites[to]
+	if inv and inv.from == from and os.clock() < inv.expires then
+		return -- もう誘っている
+	end
+	invites[to] = { from = from, expires = os.clock() + Config.ALLY_INVITE_TIME }
+	R.Sakazuki:FireClient(to, "invite", { from = allyInfo(from), time = Config.ALLY_INVITE_TIME })
+	toast(from, Text.sakazukiSent:format(to.DisplayName), "info")
+end
+
+local function breakSakazuki(player: Player, quiet: boolean)
+	local ally = allyOf(player)
+	setAllies(player, nil)
+	if not ally then
+		return
+	end
+	ally:SetAttribute("AllyUserId", 0)
+	if quiet then
+		toast(ally, Text.allyLeft, "bad")
+	else
+		player:SetAttribute("TraitorUntil", serverNow() + Config.TRAITOR_TIME)
+		task.delay(Config.TRAITOR_TIME + 0.5, function()
+			if player.Parent then
+				refreshNameTag(player)
+			end
+		end)
+		state(player).allyCooldownUntil = os.clock() + Config.ALLY_REFORM_COOLDOWN
+		R.Sakazuki:FireClient(ally, "betrayed", { by = allyInfo(player) })
+		R.Sakazuki:FireClient(player, "broken", { with = allyInfo(ally) })
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= ally then
+				toast(p, Text.sakazukiBroken:format(player.DisplayName, ally.DisplayName), "bad")
+			end
+		end
+		toast(ally, Text.betrayed:format(player.DisplayName), "bad")
+	end
+	refreshAllTags()
+end
+
+R.Sakazuki.OnServerEvent:Connect(function(player, action)
+	if action == "accept" then
+		local inv = invites[player]
+		invites[player] = nil
+		if not inv or os.clock() > inv.expires then
+			return
+		end
+		local from = inv.from
+		if not from.Parent or allyOf(from) or allyOf(player) then
+			toast(player, Text.alreadyAllied, "bad")
+			return
+		end
+		setAllies(from, player)
+		-- 盃の儀式（両方に 3 秒のカットシーン）
+		local payload = { a = allyInfo(from), b = allyInfo(player) }
+		R.Sakazuki:FireClient(from, "ceremony", payload)
+		R.Sakazuki:FireClient(player, "ceremony", payload)
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= from and p ~= player then
+				toast(p, Text.sakazukiFormed:format(payload.a.family, payload.b.family), "info")
+			end
+		end
+		refreshAllTags()
+	elseif action == "decline" then
+		local inv = invites[player]
+		invites[player] = nil
+		if inv and inv.from.Parent then
+			toast(inv.from, Text.sakazukiDeclined:format(player.DisplayName), "bad")
+		end
+	elseif action == "break" then
+		breakSakazuki(player, false)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 入ってくる / 出ていく
+--------------------------------------------------------------------------------
+local function onCharacterAdded(player, ch)
+	local hum = ch:WaitForChild("Humanoid", 10)
+	if not hum then
+		return
+	end
+	player:SetAttribute("CarryLoot", 0)
+	hum.WalkSpeed = 16
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	ch:WaitForChild("Head", 5)
+	refreshNameTag(player)
+	-- 他の人がこの人に盃を申し込むためのプロンプト
+	local root = ch:WaitForChild("HumanoidRootPart", 5)
+	if root then
+		local pp = makePrompt(root, Text.offerSakazuki, player.DisplayName, 1, Enum.KeyCode.G, 7)
+		pp.Name = "SakazukiPrompt"
+		pp:SetAttribute("HideForUserId", player.UserId)
+		pp:SetAttribute("NoAllyOnly", true)
+		pp.Triggered:Connect(function(from)
+			offerSakazuki(from, player)
+		end)
+	end
+	hum.Died:Connect(function()
+		-- 死んだら弾だけなくなる（お金・武器・縄張りは残る）
+		local hadAmmo = 0
+		for _, w in pairs(Config.Weapons) do
+			if w.gun then
+				hadAmmo += (player:GetAttribute(w.ammoAttr) or 0) + (player:GetAttribute(w.magAttr) or 0)
+				player:SetAttribute(w.ammoAttr, 0)
+				player:SetAttribute(w.magAttr, 0)
+			end
+		end
+		if (player:GetAttribute("CarryLoot") or 0) > 0 then
+			player:SetAttribute("CarryLoot", 0)
+			toast(player, Text.lootLost, "bad")
+		end
+		if hadAmmo > 0 then
+			toast(player, Text.ammoLost, "bad")
+		end
+		task.delay(Config.RESPAWN_TIME, function()
+			if player.Parent then
+				player:LoadCharacter()
+			end
+		end)
+	end)
+end
+
+local TAG_ATTRS = { Rank = true, FamilyKanji = true, AllyUserId = true, TraitorUntil = true }
+local function onPlayerAdded(player)
+	player:SetAttribute("Money", Config.START_MONEY)
+	player:SetAttribute("Rank", 1)
+	player:SetAttribute("AllyUserId", 0)
+	player:SetAttribute("TraitorUntil", 0)
+	player:SetAttribute("Henchmen", 0)
+	player.AttributeChanged:Connect(function(name)
+		if TAG_ATTRS[name] then
+			refreshNameTag(player)
+		end
+	end)
+	for _, w in pairs(Config.Weapons) do
+		if w.ownAttr then
+			player:SetAttribute(w.ownAttr, false)
+		end
+		if w.gun then
+			player:SetAttribute(w.ammoAttr, 0)
+			player:SetAttribute(w.magAttr, 0)
+		end
+	end
+	player:SetAttribute("TurfClaimed", 0)
+	player:SetAttribute("RaidsDone", 0)
+	player:SetAttribute("CarryLoot", 0)
+	state(player)
+
+	player:WaitForChild("StarterGear", 10)
+	grantWeapon(player, "Fists")
+	applyData(player, loadData(player))
+	if not player.Parent then
+		return
+	end
+
+	local plot
+	for _, p in ipairs(plots) do
+		if not p.owner then
+			plot = p
+			break
+		end
+	end
+	if plot then
+		plot.owner = player
+		plot.raid = newRaidState(Config.RAID_FIRST_DELAY)
+		player:SetAttribute("FamilyKanji", plot.family.kanji)
+		player:SetAttribute("FamilyName", plot.family.name)
+		player:SetAttribute("FamilyColor", plot.family.color)
+		buildPlotHQ(plot)
+	else
+		player:SetAttribute("FamilyKanji", "")
+		player.RespawnLocation = world.stationSpawn
+		task.delay(4, function()
+			toast(player, Text.noPlot, "info")
+		end)
+	end
+
+	player.CharacterAdded:Connect(function(ch)
+		onCharacterAdded(player, ch)
+	end)
+	player:LoadCharacter()
+end
+
+local function onPlayerRemoving(player)
+	-- 運んでいた金は保存しない（落としたことになる）
+	saveData(player)
+	loaded[player] = nil
+	clearHenchmen(player)
+	breakSakazuki(player, true)
+	invites[player] = nil
+	for target, inv in pairs(invites) do
+		if inv.from == player then
+			invites[target] = nil
+		end
+	end
+	local plot = plotOf(player)
+	if plot then
+		for _, npc in ipairs(plot.raid.raiders) do
+			removeNPC(npc)
+		end
+		plot.raid = newRaidState(Config.RAID_FIRST_DELAY)
+		plot.owner = nil
+		buildPlotHQ(plot)
+	end
+	for _, s in ipairs(shops) do
+		if s.owner == player then
+			setShopOwner(s, nil)
+		end
+	end
+	pstate[player] = nil
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(onPlayerAdded, p)
+end
+for _, plot in ipairs(plots) do
+	if not plot.owner and not plot.hq then
+		buildPlotHQ(plot)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 街のイベント
+--------------------------------------------------------------------------------
+local shopRaid = nil -- 進行中の「殴り込み」
+
+local function announce(kind, data)
+	R.Event:FireAllClients(kind, data)
+end
+
+local function endShopRaid(result)
+	local sr = shopRaid
+	if not sr then
+		return
+	end
+	shopRaid = nil
+	for _, npc in ipairs(sr.raiders) do
+		if npc.hum.Health > 0 and npc.model.Parent then
+			R.FX:FireAllClients("poof", { pos = npc.root.Position })
+			removeNPC(npc)
+		end
+	end
+	local owner = sr.shop.owner
+	local name = sr.shop.def.kanji
+	if result == "defended" and owner then
+		local amount = math.floor(Config.Events.ShopRaid.reward * rankMult(owner))
+		addMoney(owner, amount)
+		toast(owner, Text.shopRaidDefended:format(name, fmt(amount)), "money")
+	elseif result == "lost" then
+		if owner then
+			toast(owner, Text.shopRaidLost:format(name), "bad")
+		end
+		setShopOwner(sr.shop, nil)
+	elseif owner then
+		toast(owner, Text.shopRaidLeft:format(name), "info")
+	end
+	sr.shop.ownerLabel.TextColor3 = sr.shop.owner and plotOf(sr.shop.owner) and plotOf(sr.shop.owner).family.color
+		or Color3.fromRGB(170, 170, 170)
+	announce("end", { id = "ShopRaid", result = result })
+end
+
+local function startShopRaid()
+	local owned = {}
+	for _, s in ipairs(shops) do
+		-- 見習いの縄張りは狙われない（始めたばかりの人を守る）
+		if s.owner and s.owner.Parent and getRank(s.owner) >= Config.Events.ShopRaid.minRank then
+			table.insert(owned, s)
+		end
+	end
+	if #owned == 0 then
+		return false
+	end
+	local def = Config.Events.ShopRaid
+	local shop = owned[math.random(#owned)]
+	local sr = { shop = shop, raiders = {}, hold = 0, endAt = os.clock() + def.time, spawned = 0 }
+	shopRaid = sr
+	local target = shop.spot.promptPart.Position
+	for i = 1, def.raiders do
+		task.spawn(function()
+			local cf = CFrame.new(world.raidSpawn + Vector3.new((i - 2) * 3, 0, 0))
+			local npc = spawnNPC("Raider", cf, { display = Config.RIVAL.kanji .. " 殴り込み" })
+			sr.spawned += 1
+			if not npc then
+				return
+			end
+			if shopRaid ~= sr then
+				removeNPC(npc)
+				return
+			end
+			npc.waypoints = { Vector3.new(0, 0, target.Z), target } -- 通りの真ん中 → 店
+			npc.wpIndex = 1
+			local hl = Instance.new("Highlight")
+			hl.FillTransparency = 1
+			hl.OutlineColor = Color3.fromRGB(255, 60, 60)
+			hl.Parent = npc.model
+			table.insert(sr.raiders, npc)
+		end)
+	end
+	announce("start", {
+		id = "ShopRaid",
+		kanji = def.kanji,
+		title = def.title,
+		desc = def.desc:format(shop.owner.DisplayName, shop.def.kanji),
+		time = def.time,
+		pos = target,
+		ownerId = shop.owner.UserId,
+	})
+	toast(shop.owner, Text.shopUnderAttack:format(shop.def.kanji), "bad")
+	return true
+end
+
+local function tickShopRaid(dt)
+	local sr = shopRaid
+	if not sr then
+		return
+	end
+	local def = Config.Events.ShopRaid
+	if not sr.shop.owner then
+		endShopRaid("left")
+		return
+	end
+	local alive, holding = 0, false
+	local target = sr.shop.spot.promptPart.Position
+	for _, npc in ipairs(sr.raiders) do
+		if npc.hum.Health > 0 and npc.model.Parent then
+			alive += 1
+			if flat(npc.root.Position - target).Magnitude < 7 and not isStaggered(npc.model) then
+				holding = true
+			end
+		end
+	end
+	if sr.spawned >= def.raiders and alive == 0 then
+		endShopRaid("defended")
+		return
+	end
+	if os.clock() >= sr.endAt then
+		endShopRaid("left")
+		return
+	end
+	if holding then
+		sr.hold += dt
+	else
+		sr.hold = math.max(0, sr.hold - dt * 0.5)
+	end
+	if sr.hold > 0 then
+		sr.shop.ownerLabel.Text = string.format("UNDER ATTACK %d%%", math.floor(sr.hold / def.hold * 100))
+		sr.shop.ownerLabel.TextColor3 = Color3.fromRGB(255, 80, 80)
+	end
+	if sr.hold >= def.hold then
+		endShopRaid("lost")
+	end
+end
+
+local function startCityEvent()
+	local options = { "Festival", "BlackSale" }
+	-- 縄張りを持っている人がいれば殴り込みも起きる（起きやすい）
+	for _, s in ipairs(shops) do
+		if s.owner and getRank(s.owner) >= Config.Events.ShopRaid.minRank then
+			table.insert(options, "ShopRaid")
+			table.insert(options, "ShopRaid")
+			break
+		end
+	end
+	local id = options[math.random(#options)]
+	if id == "ShopRaid" then
+		if startShopRaid() then
+			return
+		end
+		id = "Festival"
+	end
+	local def = Config.Events[id]
+	if id == "Festival" then
+		cityEvent.festivalUntil = os.clock() + def.time
+	else
+		cityEvent.saleUntil = os.clock() + def.time
+	end
+	announce("start", { id = id, kanji = def.kanji, title = def.title, desc = def.desc, time = def.time })
+	task.delay(def.time, function()
+		announce("end", { id = id })
+	end)
+end
+
+--------------------------------------------------------------------------------
+-- 定期処理
+--------------------------------------------------------------------------------
+-- 1秒ごと: 用心棒代 / チンピラ / 組員 / 金庫の表示
+task.spawn(function()
+	while true do
+		task.wait(1)
+		local ok, err = pcall(function()
+			for _, s in ipairs(shops) do
+				if s.owner then
+					if not s.owner.Parent then
+						setShopOwner(s, nil)
+					else
+						local perMin = s.def.fee * rankMult(s.owner) * Config.DEMO_INCOME_MULTIPLIER * festivalMult()
+						local cap = perMin * Config.FEE_CAP_MINUTES
+						s.accrued = math.min(s.accrued + perMin / 60, cap)
+						s.collectPrompt.ObjectText = "¥" .. fmt(s.accrued) .. (s.accrued >= cap and "  (FULL)" or "")
+					end
+				else
+					tickSlots(s.thugs)
+				end
+			end
+			tickSlots(rival.guards)
+			for _, p in ipairs(Players:GetPlayers()) do
+				if plotOf(p) then
+					tickHenchmen(p)
+				end
+			end
+			local left = rival.readyAt - os.clock()
+			if left > 0 then
+				rival.statusLabel.Text = string.format("EMPTY  %d:%02d", math.floor(left / 60), math.floor(left % 60))
+				rival.statusLabel.TextColor3 = Color3.fromRGB(170, 170, 170)
+			else
+				rival.statusLabel.Text = "FULL"
+				rival.statusLabel.TextColor3 = Color3.fromRGB(240, 200, 90)
+			end
+		end)
+		if not ok then
+			warn("[Mafia] loop error:", err)
+		end
+	end
+end)
+
+-- 0.25秒ごと: 突撃
+task.spawn(function()
+	local last = os.clock()
+	while true do
+		task.wait(0.25)
+		local t = os.clock()
+		local dt = t - last
+		last = t
+		for _, plot in ipairs(plots) do
+			local ok, err = pcall(tickRaid, plot, dt)
+			if not ok then
+				warn("[Mafia] raid error:", err)
+			end
+		end
+		local ok, err = pcall(tickShopRaid, dt)
+		if not ok then
+			warn("[Mafia] shop raid error:", err)
+		end
+	end
+end)
+
+-- 自動セーブ
+task.spawn(function()
+	while true do
+		task.wait(Config.AUTOSAVE_INTERVAL)
+		for _, p in ipairs(Players:GetPlayers()) do
+			task.spawn(saveData, p)
+		end
+	end
+end)
+game:BindToClose(function()
+	local left = 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		left += 1
+		task.spawn(function()
+			saveData(p)
+			left -= 1
+		end)
+	end
+	local t0 = os.clock()
+	while left > 0 and os.clock() - t0 < 25 do
+		task.wait(0.2)
+	end
+end)
+
+-- 街のイベントの時計
+task.spawn(function()
+	local nextAt = os.clock() + randRange(Config.EVENT_FIRST)
+	while true do
+		task.wait(1)
+		if os.clock() >= nextAt and #Players:GetPlayers() > 0 and not shopRaid then
+			nextAt = os.clock() + randRange(Config.EVENT_INTERVAL)
+			local ok, err = pcall(startCityEvent)
+			if not ok then
+				warn("[Mafia] event error:", err)
+			end
+		end
+	end
+end)
+
+print("[Mafia] Server ready")
+]]></ProtectedString></Properties></Item></Item><Item class="StarterPlayer" referent="RBX00000008"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000007"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX00000006"><Properties><string name="Name">MafiaClient</string><ProtectedString name="Source"><![CDATA[--[[
+	MafiaClient (LocalScript)
+	置き場所: StarterPlayer > StarterPlayerScripts > MafiaClient
+
+	画面（お金・階級・次の目標・弾）、操作（攻撃・踏み込み・リロード）、
+	演出（火花・ダメージ数字・画面の揺れ・銃の光）、会話と店の画面。
+	ルールはサーバーが決めるので、ここは「見せる」と「伝える」だけ。
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
+local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
+local SoundService = game:GetService("SoundService")
+
+local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
+local Text = Config.Text
+local SFX = Config.Sounds
+
+local remotes = ReplicatedStorage:WaitForChild("MafiaRemotes")
+local R = {}
+for _, name in ipairs({
+	"Attack",
+	"Shoot",
+	"Reload",
+	"FX",
+	"Toast",
+	"Knockback",
+	"Raid",
+	"Dialog",
+	"Promoted",
+	"OpenShop",
+	"Parry",
+	"Sakazuki",
+	"Event",
+	"Promote",
+	"Buy",
+}) do
+	R[name] = remotes:WaitForChild(name)
+end
+
+local player = Players.LocalPlayer
+local fxFolder = Instance.new("Folder")
+fxFolder.Name = "ClientFX"
+fxFolder.Parent = workspace
+
+local function getRoot()
+	local c = player.Character
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function getHum()
+	local c = player.Character
+	return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function flat(v)
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+--------------------------------------------------------------------------------
+-- 音
+--------------------------------------------------------------------------------
+local function playUI(id, volume, pitch)
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volume or 0.5
+	s.PlaybackSpeed = pitch or 1
+	s.Parent = SoundService
+	s:Play()
+	Debris:AddItem(s, 4)
+end
+local function playAt(id, pos, volume, pitch)
+	local a = Instance.new("Attachment")
+	a.WorldPosition = pos
+	a.Parent = workspace.Terrain
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volume or 0.6
+	s.PlaybackSpeed = pitch or 1
+	s.RollOffMaxDistance = 140
+	s.Parent = a
+	s:Play()
+	Debris:AddItem(a, 4)
+end
+
+--------------------------------------------------------------------------------
+-- 画面づくりの小道具
+--------------------------------------------------------------------------------
+local COLORS = {
+	panel = Color3.fromRGB(12, 12, 14),
+	red = Color3.fromRGB(200, 40, 50),
+	gold = Color3.fromRGB(235, 195, 95),
+	white = Color3.fromRGB(240, 240, 240),
+	gray = Color3.fromRGB(170, 170, 170),
+	good = Color3.fromRGB(120, 220, 140),
+	bad = Color3.fromRGB(255, 110, 110),
+}
+
+-- 画面の揺れ（RenderStepped で減衰させる）
+local shakeAmp = 0
+local function shake(amount)
+	shakeAmp = math.max(shakeAmp, amount)
+end
+
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do
+		o[k] = v
+	end
+	o.Parent = parent
+	return o
+end
+local function corner(o, r)
+	new("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o)
+end
+local function textLabel(parent, props)
+	local base = {
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextColor3 = COLORS.white,
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}
+	for k, v in pairs(props) do
+		base[k] = v
+	end
+	return new("TextLabel", base, parent)
+end
+local function button(parent, props)
+	local base = {
+		BackgroundColor3 = COLORS.red,
+		Font = Enum.Font.GothamBlack,
+		TextColor3 = COLORS.white,
+		TextSize = 18,
+		AutoButtonColor = true,
+	}
+	for k, v in pairs(props) do
+		base[k] = v
+	end
+	local b = new("TextButton", base, parent)
+	corner(b, 6)
+	return b
+end
+
+local gui = new("ScreenGui", {
+	Name = "MafiaHUD",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, player:WaitForChild("PlayerGui"))
+
+--------------------------------------------------------------------------------
+-- 左の情報パネル（組・お金・階級・次の目標）
+--------------------------------------------------------------------------------
+local hud = new("Frame", {
+	Size = UDim2.fromOffset(290, 124),
+	Position = UDim2.new(0, 12, 0.26, 0),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.25,
+}, gui)
+corner(hud, 6)
+new("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = COLORS.red, BorderSizePixel = 0 }, hud)
+local familyLabel = textLabel(hud, {
+	Position = UDim2.fromOffset(16, 6),
+	Size = UDim2.fromOffset(260, 22),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 20,
+	Text = "",
+})
+local moneyLabel = textLabel(hud, {
+	Position = UDim2.fromOffset(16, 28),
+	Size = UDim2.fromOffset(260, 36),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 32,
+	TextColor3 = COLORS.gold,
+	Text = "¥0",
+})
+local moneyDelta = textLabel(hud, {
+	Position = UDim2.fromOffset(170, 32),
+	Size = UDim2.fromOffset(110, 30),
+	TextSize = 18,
+	TextColor3 = COLORS.good,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	TextTransparency = 1,
+	Text = "",
+})
+local rankLabel = textLabel(hud, {
+	Position = UDim2.fromOffset(16, 66),
+	Size = UDim2.fromOffset(260, 20),
+	TextSize = 18,
+	Text = "",
+})
+local goalLabel = textLabel(hud, {
+	Position = UDim2.fromOffset(16, 88),
+	Size = UDim2.fromOffset(266, 32),
+	TextSize = 13,
+	TextWrapped = true,
+	TextColor3 = Color3.fromRGB(205, 205, 205),
+	TextYAlignment = Enum.TextYAlignment.Top,
+	Text = "",
+})
+local safeTag = textLabel(hud, {
+	Position = UDim2.new(0, 0, 1, 6),
+	Size = UDim2.fromOffset(120, 24),
+	BackgroundTransparency = 0.2,
+	BackgroundColor3 = Color3.fromRGB(30, 110, 60),
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextSize = 14,
+	Text = Text.safeZone,
+	Visible = false,
+})
+corner(safeTag, 4)
+
+local lastMoney = nil
+local function refreshHUD()
+	local money = player:GetAttribute("Money") or 0
+	moneyLabel.Text = Text.money:format(Config.FormatMoney(money))
+	if lastMoney and money ~= lastMoney then
+		local d = money - lastMoney
+		moneyDelta.Text = (d > 0 and "+" or "-") .. "¥" .. Config.FormatMoney(math.abs(d))
+		moneyDelta.TextColor3 = d > 0 and COLORS.good or COLORS.bad
+		moneyDelta.TextTransparency = 0
+		TweenService:Create(moneyDelta, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			TextTransparency = 1,
+		}):Play()
+	end
+	lastMoney = money
+
+	local rank = player:GetAttribute("Rank") or 1
+	local rd = Config.Ranks[rank]
+	rankLabel.Text = rd.kanji .. "   " .. rd.id
+	local fam = player:GetAttribute("FamilyKanji")
+	familyLabel.Text = (fam and fam ~= "") and fam or "Guest"
+	familyLabel.TextColor3 = player:GetAttribute("FamilyColor") or COLORS.gray
+
+	local carry = player:GetAttribute("CarryLoot") or 0
+	if carry > 0 then
+		goalLabel.Text = Text.carrying:format(Config.FormatMoney(carry))
+		goalLabel.TextColor3 = COLORS.gold
+	else
+		goalLabel.Text = Text.nextGoal:format(Config.NextGoal(rank, {
+			money = money,
+			turf = player:GetAttribute("TurfClaimed") or 0,
+			raids = player:GetAttribute("RaidsDone") or 0,
+		}))
+		goalLabel.TextColor3 = Color3.fromRGB(205, 205, 205)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 右下の武器パネル（弾の数など）
+--------------------------------------------------------------------------------
+local weaponPanel = new("Frame", {
+	Size = UDim2.fromOffset(210, 58),
+	Position = UDim2.new(1, -222, 1, -200),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.25,
+	Visible = false,
+}, gui)
+corner(weaponPanel, 6)
+local weaponName = textLabel(weaponPanel, {
+	Position = UDim2.fromOffset(12, 4),
+	Size = UDim2.fromOffset(110, 28),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+	Text = "",
+})
+local ammoLabel = textLabel(weaponPanel, {
+	Position = UDim2.fromOffset(100, 4),
+	Size = UDim2.fromOffset(98, 28),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+	TextColor3 = COLORS.gold,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	Text = "",
+})
+local weaponHint = textLabel(weaponPanel, {
+	Position = UDim2.fromOffset(12, 32),
+	Size = UDim2.fromOffset(190, 20),
+	TextSize = 13,
+	TextColor3 = COLORS.gray,
+	Text = "",
+})
+
+local equipped = nil
+local reloadingUntil = 0
+local function refreshWeaponPanel()
+	local id = equipped and equipped:GetAttribute("WeaponId")
+	local w = id and Config.Weapons[id]
+	weaponPanel.Visible = w ~= nil
+	if not w then
+		return
+	end
+	weaponName.Text = w.kanji
+	if w.gun then
+		local mag = player:GetAttribute(w.magAttr) or 0
+		local ammo = player:GetAttribute(w.ammoAttr) or 0
+		ammoLabel.Text = string.format("%d | %d", mag, ammo)
+		ammoLabel.TextColor3 = (mag == 0 and ammo == 0) and COLORS.bad or COLORS.gold
+		if os.clock() < reloadingUntil then
+			weaponHint.Text = "RELOADING..."
+		elseif mag == 0 and ammo == 0 then
+			weaponHint.Text = "NO AMMO — black market"
+		else
+			weaponHint.Text = w.hint
+		end
+	else
+		ammoLabel.Text = ""
+		weaponHint.Text = w.hint or ""
+	end
+end
+
+--------------------------------------------------------------------------------
+-- お知らせ（上の真ん中に出て消える）
+--------------------------------------------------------------------------------
+local toastList = new("Frame", {
+	Size = UDim2.new(0.6, 0, 0, 200),
+	Position = UDim2.new(0.2, 0, 0, 74),
+	BackgroundTransparency = 1,
+}, gui)
+new("UIListLayout", {
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	Padding = UDim.new(0, 6),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, toastList)
+local toastOrder = 0
+local TOAST_COLORS = { info = COLORS.white, good = COLORS.good, bad = COLORS.bad, money = COLORS.gold }
+
+local function toast(text, kind)
+	toastOrder += 1
+	local items = {}
+	for _, c in ipairs(toastList:GetChildren()) do
+		if c:IsA("Frame") then
+			table.insert(items, c)
+		end
+	end
+	if #items >= 4 then
+		table.sort(items, function(a, b)
+			return a.LayoutOrder < b.LayoutOrder
+		end)
+		items[1]:Destroy()
+	end
+	local f = new("Frame", {
+		Size = UDim2.fromOffset(0, 34),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = COLORS.panel,
+		BackgroundTransparency = 0.15,
+		LayoutOrder = toastOrder,
+	}, toastList)
+	corner(f, 6)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) }, f)
+	local l = textLabel(f, {
+		Size = UDim2.fromOffset(0, 34),
+		AutomaticSize = Enum.AutomaticSize.X,
+		TextSize = 17,
+		TextColor3 = TOAST_COLORS[kind] or COLORS.white,
+		Text = text,
+	})
+	task.delay(3.2, function()
+		if f.Parent then
+			TweenService:Create(f, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(l, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
+			Debris:AddItem(f, 0.45)
+		end
+	end)
+end
+R.Toast.OnClientEvent:Connect(function(text, kind)
+	toast(text, kind)
+	if kind == "bad" then
+		playUI(SFX.ui, 0.4, 0.7)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 遊び方（最初に出る）
+--------------------------------------------------------------------------------
+local guide = new("Frame", {
+	Size = UDim2.fromOffset(470, 330),
+	Position = UDim2.fromScale(0.5, 0.5),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.08,
+}, gui)
+corner(guide, 8)
+new("Frame", { Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.red, BorderSizePixel = 0 }, guide)
+textLabel(guide, {
+	Position = UDim2.fromOffset(20, 14),
+	Size = UDim2.fromOffset(400, 30),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 24,
+	Text = "HOW TO RISE IN THE FAMILY",
+})
+textLabel(guide, {
+	Position = UDim2.fromOffset(20, 50),
+	Size = UDim2.fromOffset(430, 220),
+	TextSize = 14,
+	TextWrapped = true,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	LineHeight = 1.12,
+	Text = "1. Beat the thugs (チンピラ) at the street stalls.\n"
+		.. "2. Claim the stall as your turf. Protection money piles up — come back and collect it.\n"
+		.. "3. Talk to your superior at your office to get promoted. Your office grows.\n"
+		.. "4. Watch out: the Kurogane-gumi (黒鉄組) raid your safe and attack your turf!\n"
+		.. "5. From 兄貴分: hire kobun (子分) from your boss. They follow you and fight.\n"
+		.. "6. Walk up to another player and hold G to offer the sakazuki (盃): sworn brothers can't fight each other and earn more on joint jobs.\n\n"
+		.. "Click/tap: attack  ·  Q: dash  ·  F: parry (katana)  ·  R: reload",
+})
+local guideClose = button(guide, {
+	Size = UDim2.fromOffset(140, 38),
+	Position = UDim2.new(0.5, -70, 1, -50),
+	Text = "GOT IT",
+})
+guideClose.Activated:Connect(function()
+	guide.Visible = false
+	playUI(SFX.ui, 0.5)
+end)
+
+--------------------------------------------------------------------------------
+-- 突撃の警報
+--------------------------------------------------------------------------------
+local raidBanner = new("Frame", {
+	Size = UDim2.fromOffset(480, 50),
+	Position = UDim2.new(0.5, -240, 0, 14),
+	BackgroundColor3 = Color3.fromRGB(150, 15, 20),
+	Visible = false,
+}, gui)
+corner(raidBanner, 6)
+local raidText = textLabel(raidBanner, {
+	Size = UDim2.fromScale(1, 1),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 22,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Text = "",
+})
+local raidState = "idle"
+R.Raid.OnClientEvent:Connect(function(stateName, a, b)
+	raidState = stateName
+	if stateName == "warning" then
+		raidBanner.Visible = true
+		local endT = os.clock() + a
+		task.spawn(function()
+			local flip = false
+			while raidState == "warning" and os.clock() < endT do
+				raidText.Text = Text.raidWarning:format(math.ceil(endT - os.clock()))
+				flip = not flip
+				raidBanner.BackgroundColor3 = flip and Color3.fromRGB(200, 20, 30) or Color3.fromRGB(110, 10, 15)
+				playUI(SFX.alarm, 0.55, flip and 0.8 or 0.65)
+				task.wait(0.5)
+			end
+		end)
+	elseif stateName == "started" then
+		raidBanner.Visible = true
+		raidBanner.BackgroundColor3 = Color3.fromRGB(150, 15, 20)
+		raidText.Text = "RAID!  Protect your safe!"
+		toast(Text.raidStarted, "bad")
+	elseif stateName == "ended" then
+		raidBanner.Visible = false
+		if a == "defended" then
+			toast(Text.raidDefended:format(Config.FormatMoney(b)), "good")
+			playUI(SFX.cash, 0.6, 1.2)
+		elseif a == "stolen" then
+			toast(Text.raidStolen:format(Config.FormatMoney(b)), "bad")
+		else
+			toast(Text.raidLeft, "info")
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 出世の演出（上下に黒い帯 + 大きな漢字）
+--------------------------------------------------------------------------------
+local promoLayer =
+	new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 20 }, gui)
+local barTop = new("Frame", {
+	Size = UDim2.new(1, 0, 0.14, 0),
+	Position = UDim2.new(0, 0, -0.14, 0),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BorderSizePixel = 0,
+	ZIndex = 20,
+}, promoLayer)
+local barBottom = new("Frame", {
+	Size = UDim2.new(1, 0, 0.14, 0),
+	Position = UDim2.new(0, 0, 1, 0),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BorderSizePixel = 0,
+	ZIndex = 20,
+}, promoLayer)
+local promoSmall = textLabel(promoLayer, {
+	Size = UDim2.new(1, 0, 0, 30),
+	Position = UDim2.new(0, 0, 0.36, 0),
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Font = Enum.Font.GothamBlack,
+	TextSize = 24,
+	TextColor3 = COLORS.gold,
+	Text = Text.promoted,
+	ZIndex = 21,
+})
+local promoBig = textLabel(promoLayer, {
+	Size = UDim2.new(1, 0, 0, 110),
+	Position = UDim2.new(0, 0, 0.41, 0),
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Font = Enum.Font.Antique,
+	TextSize = 100,
+	TextStrokeTransparency = 0.2,
+	Text = "",
+	ZIndex = 21,
+})
+local promoSub = textLabel(promoLayer, {
+	Size = UDim2.new(1, 0, 0, 30),
+	Position = UDim2.new(0, 0, 0.41, 116),
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextSize = 20,
+	TextColor3 = COLORS.gray,
+	Text = "",
+	ZIndex = 21,
+})
+R.Promoted.OnClientEvent:Connect(function(rank)
+	local rd = Config.Ranks[rank]
+	promoBig.Text = rd.kanji
+	promoSub.Text = rd.id .. "   ·   protection money ×" .. tostring(rd.mult)
+	promoLayer.Visible = true
+	for _, l in ipairs({ promoSmall, promoBig, promoSub }) do
+		l.TextTransparency = 1
+		TweenService:Create(l, TweenInfo.new(0.5), { TextTransparency = 0 }):Play()
+	end
+	TweenService:Create(barTop, TweenInfo.new(0.4), { Position = UDim2.new(0, 0, 0, 0) }):Play()
+	TweenService:Create(barBottom, TweenInfo.new(0.4), { Position = UDim2.new(0, 0, 0.86, 0) }):Play()
+	playUI(SFX.draw, 0.7, 0.8)
+	playUI(SFX.cash, 0.5, 0.6)
+	task.delay(2.8, function()
+		for _, l in ipairs({ promoSmall, promoBig, promoSub }) do
+			TweenService:Create(l, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
+		end
+		TweenService:Create(barTop, TweenInfo.new(0.5), { Position = UDim2.new(0, 0, -0.14, 0) }):Play()
+		TweenService:Create(barBottom, TweenInfo.new(0.5), { Position = UDim2.new(0, 0, 1, 0) }):Play()
+		task.wait(0.55)
+		promoLayer.Visible = false
+	end)
+end)
+
+--------------------------------------------------------------------------------
+-- 盃（同盟）: 申し込み・儀式・裏切り・兄弟分パネル
+--------------------------------------------------------------------------------
+local invite = new("Frame", {
+	Size = UDim2.fromOffset(440, 196),
+	Position = UDim2.new(0.5, 0, 0, 120),
+	AnchorPoint = Vector2.new(0.5, 0),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.05,
+	Visible = false,
+	ZIndex = 15,
+}, gui)
+corner(invite, 8)
+new("Frame", { Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0, ZIndex = 15 }, invite)
+textLabel(invite, {
+	Position = UDim2.fromOffset(18, 10),
+	Size = UDim2.fromOffset(60, 60),
+	Font = Enum.Font.Antique,
+	TextSize = 54,
+	TextColor3 = COLORS.gold,
+	Text = "盃",
+	ZIndex = 15,
+})
+local iTitle = textLabel(invite, {
+	Position = UDim2.fromOffset(86, 14),
+	Size = UDim2.fromOffset(340, 26),
+	TextSize = 20,
+	Font = Enum.Font.GothamBlack,
+	Text = "",
+	ZIndex = 15,
+})
+textLabel(invite, {
+	Position = UDim2.fromOffset(86, 42),
+	Size = UDim2.fromOffset(340, 74),
+	TextSize = 14,
+	Font = Enum.Font.Gotham,
+	TextWrapped = true,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	TextColor3 = COLORS.gray,
+	Text = "Sworn brothers can't hurt each other or take each other's turf. Crack the Kurogane safe together for +30% each. Max one brother.",
+	ZIndex = 15,
+})
+local iAccept = button(invite, {
+	Position = UDim2.fromOffset(18, 132),
+	Size = UDim2.fromOffset(196, 46),
+	BackgroundColor3 = Color3.fromRGB(150, 110, 30),
+	Text = "ACCEPT",
+	ZIndex = 15,
+})
+local iDecline = button(invite, {
+	Position = UDim2.fromOffset(226, 132),
+	Size = UDim2.fromOffset(196, 46),
+	BackgroundColor3 = Color3.fromRGB(60, 60, 66),
+	Text = "DECLINE",
+	ZIndex = 15,
+})
+local inviteToken = 0
+local function closeInvite(answer)
+	if not invite.Visible then
+		return
+	end
+	invite.Visible = false
+	inviteToken += 1
+	if answer then
+		R.Sakazuki:FireServer(answer)
+	end
+	playUI(SFX.ui, 0.5)
+end
+iAccept.Activated:Connect(function()
+	closeInvite("accept")
+end)
+iDecline.Activated:Connect(function()
+	closeInvite("decline")
+end)
+
+-- 儀式（3秒のカットシーン）
+local cere = new("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BackgroundTransparency = 1,
+	Visible = false,
+	ZIndex = 30,
+}, gui)
+local cTop = new("Frame", {
+	Size = UDim2.new(1, 0, 0.16, 0),
+	Position = UDim2.new(0, 0, -0.16, 0),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BorderSizePixel = 0,
+	ZIndex = 31,
+}, cere)
+local cBottom = new("Frame", {
+	Size = UDim2.new(1, 0, 0.16, 0),
+	Position = UDim2.new(0, 0, 1, 0),
+	BackgroundColor3 = Color3.new(0, 0, 0),
+	BorderSizePixel = 0,
+	ZIndex = 31,
+}, cere)
+-- 朱塗りの盃（円）
+local cup = new("Frame", {
+	Size = UDim2.fromOffset(150, 150),
+	Position = UDim2.fromScale(0.5, 0.47),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = Color3.fromRGB(170, 25, 30),
+	BackgroundTransparency = 1,
+	ZIndex = 31,
+}, cere)
+new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, cup)
+local cupStroke = new("UIStroke", { Color = COLORS.gold, Thickness = 4, Transparency = 1 }, cup)
+local cKanji = textLabel(cere, {
+	Size = UDim2.fromOffset(150, 150),
+	Position = UDim2.fromScale(0.5, 0.47),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	TextXAlignment = Enum.TextXAlignment.Center,
+	Font = Enum.Font.Antique,
+	TextSize = 96,
+	TextColor3 = COLORS.gold,
+	TextTransparency = 1,
+	Text = "盃",
+	ZIndex = 32,
+})
+local cLeft = textLabel(cere, {
+	Size = UDim2.fromOffset(300, 60),
+	Position = UDim2.new(0.5, -110, 0.47, 0),
+	AnchorPoint = Vector2.new(1, 0.5),
+	TextXAlignment = Enum.TextXAlignment.Right,
+	Font = Enum.Font.Antique,
+	TextSize = 46,
+	TextTransparency = 1,
+	TextStrokeTransparency = 1,
+	Text = "",
+	ZIndex = 32,
+})
+local cRight = textLabel(cere, {
+	Size = UDim2.fromOffset(300, 60),
+	Position = UDim2.new(0.5, 110, 0.47, 0),
+	AnchorPoint = Vector2.new(0, 0.5),
+	TextXAlignment = Enum.TextXAlignment.Left,
+	Font = Enum.Font.Antique,
+	TextSize = 46,
+	TextTransparency = 1,
+	TextStrokeTransparency = 1,
+	Text = "",
+	ZIndex = 32,
+})
+local cSub = textLabel(cere, {
+	Size = UDim2.new(1, 0, 0, 30),
+	Position = UDim2.new(0, 0, 0.47, 96),
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextSize = 20,
+	TextColor3 = COLORS.gray,
+	TextTransparency = 1,
+	Text = "",
+	ZIndex = 32,
+})
+local function fadeCeremony(visible, time)
+	local tr = visible and 0 or 1
+	local ti = TweenInfo.new(time)
+	TweenService:Create(cere, ti, { BackgroundTransparency = visible and 0.45 or 1 }):Play()
+	TweenService:Create(cup, ti, { BackgroundTransparency = visible and 0.05 or 1 }):Play()
+	TweenService:Create(cupStroke, ti, { Transparency = tr }):Play()
+	for _, l in ipairs({ cKanji, cLeft, cRight, cSub }) do
+		TweenService:Create(l, ti, { TextTransparency = tr, TextStrokeTransparency = visible and 0.4 or 1 }):Play()
+	end
+	TweenService:Create(cTop, ti, { Position = UDim2.new(0, 0, visible and 0 or -0.16, 0) }):Play()
+	TweenService:Create(cBottom, ti, { Position = UDim2.new(0, 0, visible and 0.84 or 1, 0) }):Play()
+end
+local function playCeremony(big, left, right, sub, color)
+	cKanji.Text = big
+	cKanji.TextColor3 = color or COLORS.gold
+	cup.BackgroundColor3 = big == "盃" and Color3.fromRGB(170, 25, 30) or Color3.fromRGB(40, 0, 0)
+	cLeft.Text = left.family
+	cLeft.TextColor3 = left.color
+	cRight.Text = right.family
+	cRight.TextColor3 = right.color
+	cSub.Text = sub
+	cere.Visible = true
+	fadeCeremony(true, 0.45)
+	task.delay(2.6, function()
+		fadeCeremony(false, 0.45)
+		task.wait(0.5)
+		cere.Visible = false
+	end)
+end
+
+-- 兄弟分パネル（左の情報パネルの下）
+local allyPanel = new("Frame", {
+	Size = UDim2.fromOffset(290, 40),
+	Position = UDim2.new(0, 12, 0.26, 160),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.25,
+	Visible = false,
+}, gui)
+corner(allyPanel, 6)
+new("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 }, allyPanel)
+local allyLabel = textLabel(allyPanel, {
+	Position = UDim2.fromOffset(14, 0),
+	Size = UDim2.fromOffset(190, 40),
+	TextSize = 15,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	Text = "",
+})
+local breakBtn = button(allyPanel, {
+	Position = UDim2.new(1, -82, 0, 6),
+	Size = UDim2.fromOffset(74, 28),
+	TextSize = 12,
+	BackgroundColor3 = Color3.fromRGB(90, 30, 34),
+	Text = "BETRAY",
+})
+local breakArmedUntil = 0
+breakBtn.Activated:Connect(function()
+	if os.clock() < breakArmedUntil then
+		breakArmedUntil = 0
+		breakBtn.Text = "BETRAY"
+		R.Sakazuki:FireServer("break")
+	else
+		breakArmedUntil = os.clock() + 3
+		breakBtn.Text = "SURE?"
+		playUI(SFX.ui, 0.5, 0.8)
+		task.delay(3, function()
+			if breakArmedUntil ~= 0 and os.clock() >= breakArmedUntil then
+				breakBtn.Text = "BETRAY"
+			end
+		end)
+	end
+end)
+local function refreshAllyPanel()
+	local id = player:GetAttribute("AllyUserId") or 0
+	local ally = id ~= 0 and Players:GetPlayerByUserId(id) or nil
+	allyPanel.Visible = ally ~= nil
+	if ally then
+		allyLabel.Text = "盃  " .. (ally:GetAttribute("FamilyKanji") or "") .. "  " .. ally.DisplayName
+		allyLabel.TextColor3 = ally:GetAttribute("FamilyColor") or COLORS.gold
+	end
+end
+player:GetAttributeChangedSignal("AllyUserId"):Connect(refreshAllyPanel)
+refreshAllyPanel()
+
+R.Sakazuki.OnClientEvent:Connect(function(kind, d)
+	if kind == "invite" then
+		iTitle.Text = d.from.family .. "  " .. d.from.name .. " offers the sakazuki"
+		iTitle.TextColor3 = d.from.color
+		invite.Visible = true
+		playUI(SFX.draw, 0.6, 1.1)
+		inviteToken += 1
+		local my = inviteToken
+		task.delay(d.time or 15, function()
+			if inviteToken == my then
+				closeInvite("decline")
+			end
+		end)
+	elseif kind == "ceremony" then
+		closeInvite(nil)
+		playCeremony("盃", d.a, d.b, "兄弟の盃   ·   SWORN BROTHERS", COLORS.gold)
+		playUI(SFX.draw, 0.8, 0.7)
+		playUI(SFX.cash, 0.5, 0.5)
+	elseif kind == "betrayed" then
+		local me = {
+			family = player:GetAttribute("FamilyKanji") or "",
+			color = player:GetAttribute("FamilyColor") or COLORS.white,
+		}
+		playCeremony("裏", d.by, me, "BETRAYED   ·   The sakazuki is broken.", COLORS.bad)
+		playUI(SFX.ko, 0.6, 0.8)
+		shake(0.8)
+	elseif kind == "broken" then
+		toast("You broke the sakazuki. They will remember.", "bad")
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 街のイベント（右上のバナー）
+--------------------------------------------------------------------------------
+local eventBanner = new("Frame", {
+	Size = UDim2.fromOffset(330, 74),
+	Position = UDim2.new(1, -342, 0, 64),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.15,
+	Visible = false,
+}, gui)
+corner(eventBanner, 6)
+local eventStripe =
+	new("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 }, eventBanner)
+local eventKanji = textLabel(eventBanner, {
+	Position = UDim2.fromOffset(12, 6),
+	Size = UDim2.fromOffset(82, 62),
+	Font = Enum.Font.Antique,
+	TextSize = 44,
+	TextScaled = true,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextColor3 = COLORS.gold,
+	Text = "",
+})
+local eventTitle = textLabel(eventBanner, {
+	Position = UDim2.fromOffset(102, 6),
+	Size = UDim2.fromOffset(170, 22),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 17,
+	Text = "",
+})
+local eventTimer = textLabel(eventBanner, {
+	Position = UDim2.fromOffset(262, 6),
+	Size = UDim2.fromOffset(58, 22),
+	TextSize = 16,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	TextColor3 = COLORS.gold,
+	Text = "",
+})
+local eventDesc = textLabel(eventBanner, {
+	Position = UDim2.fromOffset(102, 28),
+	Size = UDim2.fromOffset(218, 42),
+	Font = Enum.Font.Gotham,
+	TextSize = 13,
+	TextWrapped = true,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	TextColor3 = Color3.fromRGB(210, 210, 210),
+	Text = "",
+})
+local eventEndsAt = 0
+local eventId = nil
+local eventMarker = nil
+local function hideEvent()
+	eventBanner.Visible = false
+	eventId = nil
+	if eventMarker then
+		eventMarker:Destroy()
+		eventMarker = nil
+	end
+end
+R.Event.OnClientEvent:Connect(function(kind, d)
+	if kind == "start" then
+		eventId = d.id
+		eventEndsAt = os.clock() + (d.time or 60)
+		local danger = d.id == "ShopRaid"
+		local color = danger and COLORS.bad or COLORS.gold
+		eventStripe.BackgroundColor3 = color
+		eventKanji.TextColor3 = color
+		eventKanji.Text = d.kanji or ""
+		eventTitle.Text = d.title or ""
+		eventDesc.Text = d.desc or ""
+		eventBanner.Visible = true
+		eventBanner.Position = UDim2.new(1, 20, 0, 64)
+		TweenService:Create(eventBanner, TweenInfo.new(0.35, Enum.EasingStyle.Back), {
+			Position = UDim2.new(1, -342, 0, 64),
+		}):Play()
+		playUI(danger and SFX.alarm or SFX.cash, 0.6, danger and 0.7 or 1)
+		if eventMarker then
+			eventMarker:Destroy()
+			eventMarker = nil
+		end
+		if d.pos then
+			local a = Instance.new("Attachment")
+			a.WorldPosition = d.pos + Vector3.new(0, 6, 0)
+			a.Parent = workspace.Terrain
+			local bb = Instance.new("BillboardGui")
+			bb.Size = UDim2.fromOffset(90, 44)
+			bb.AlwaysOnTop = true
+			bb.LightInfluence = 0
+			bb.Adornee = a
+			bb.Parent = a
+			textLabel(bb, {
+				Size = UDim2.fromScale(1, 1),
+				Font = Enum.Font.Antique,
+				TextScaled = true,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextColor3 = COLORS.bad,
+				TextStrokeTransparency = 0.2,
+				Text = "殴込!",
+			})
+			eventMarker = a
+		end
+	elseif kind == "end" then
+		if d.id == eventId then
+			hideEvent()
+		end
+	end
+end)
+RunService.Heartbeat:Connect(function()
+	if eventBanner.Visible then
+		local left = math.max(0, eventEndsAt - os.clock())
+		eventTimer.Text = string.format("%d:%02d", math.floor(left / 60), math.floor(left % 60))
+		if left <= 0 then
+			hideEvent()
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 上の人との会話画面
+--------------------------------------------------------------------------------
+local dialog = new("Frame", {
+	Size = UDim2.fromOffset(470, 300),
+	Position = UDim2.fromScale(0.5, 0.55),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.05,
+	Visible = false,
+}, gui)
+corner(dialog, 8)
+new("Frame", { Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.red, BorderSizePixel = 0 }, dialog)
+local dTitle = textLabel(dialog, {
+	Position = UDim2.fromOffset(20, 12),
+	Size = UDim2.fromOffset(430, 40),
+	Font = Enum.Font.Antique,
+	TextSize = 34,
+	Text = "",
+})
+local dLine = textLabel(dialog, {
+	Position = UDim2.fromOffset(20, 56),
+	Size = UDim2.fromOffset(430, 64),
+	TextSize = 16,
+	TextWrapped = true,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	Font = Enum.Font.Gotham,
+	Text = "",
+})
+local dTrial = textLabel(dialog, { Position = UDim2.fromOffset(20, 128), Size = UDim2.fromOffset(430, 24), Text = "" })
+local dCost = textLabel(dialog, { Position = UDim2.fromOffset(20, 156), Size = UDim2.fromOffset(430, 24), Text = "" })
+local dMsg = textLabel(dialog, {
+	Position = UDim2.fromOffset(20, 186),
+	Size = UDim2.fromOffset(430, 22),
+	TextSize = 14,
+	TextColor3 = COLORS.bad,
+	Text = "",
+})
+local dPromote = button(dialog, {
+	Size = UDim2.fromOffset(260, 44),
+	Position = UDim2.new(0, 20, 1, -64),
+	Text = "",
+})
+local dClose = button(dialog, {
+	Size = UDim2.fromOffset(150, 44),
+	Position = UDim2.new(1, -170, 1, -64),
+	BackgroundColor3 = Color3.fromRGB(60, 60, 66),
+	Text = "LEAVE",
+})
+dClose.Activated:Connect(function()
+	dialog.Visible = false
+end)
+local promoting = false
+dPromote.Activated:Connect(function()
+	if promoting or not dPromote.Active then
+		return
+	end
+	promoting = true
+	local ok, msg = R.Promote:InvokeServer()
+	promoting = false
+	if ok then
+		dialog.Visible = false
+	else
+		dMsg.Text = msg or ""
+	end
+end)
+
+local function setButtonEnabled(b, on)
+	b.Active = on
+	b.AutoButtonColor = on
+	b.BackgroundColor3 = on and COLORS.red or Color3.fromRGB(70, 50, 52)
+	b.TextColor3 = on and COLORS.white or COLORS.gray
+end
+
+R.Dialog.OnClientEvent:Connect(function(d)
+	dialog.Visible = true
+	dMsg.Text = ""
+	dTitle.Text = d.mentor or ""
+	dLine.Text = "“" .. (d.line or "") .. "”"
+	if d.done or d.comingSoon then
+		dTrial.Text = d.comingSoon and Text.comingSoon or ""
+		dTrial.TextColor3 = COLORS.gray
+		dCost.Text = ""
+		dPromote.Visible = false
+		return
+	end
+	dPromote.Visible = true
+	local trialOK = d.have >= d.need
+	local moneyOK = d.money >= d.cost
+	dTrial.Text = string.format("%s  Trial: %s  (%d/%d)", trialOK and "✔" or "✖", d.trialText, d.have, d.need)
+	dTrial.TextColor3 = trialOK and COLORS.good or COLORS.bad
+	dCost.Text =
+		string.format("%s  Tribute to the family: ¥%s", moneyOK and "✔" or "✖", Config.FormatMoney(d.cost))
+	dCost.TextColor3 = moneyOK and COLORS.good or COLORS.bad
+	dPromote.Text = string.format("→ %s  ", d.nextKanji) .. Text.promote:format(Config.FormatMoney(d.cost))
+	dPromote.TextSize = 15
+	setButtonEnabled(dPromote, trialOK and moneyOK)
+end)
+
+--------------------------------------------------------------------------------
+-- 店の画面
+--------------------------------------------------------------------------------
+local shopFrame = new("Frame", {
+	Size = UDim2.fromOffset(470, 330),
+	Position = UDim2.fromScale(0.5, 0.55),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.05,
+	Visible = false,
+}, gui)
+corner(shopFrame, 8)
+new("Frame", { Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 }, shopFrame)
+local sTitle = textLabel(shopFrame, {
+	Position = UDim2.fromOffset(20, 12),
+	Size = UDim2.fromOffset(430, 40),
+	Font = Enum.Font.Antique,
+	TextSize = 32,
+	Text = "",
+})
+local sMsg = textLabel(shopFrame, {
+	Position = UDim2.fromOffset(20, 256),
+	Size = UDim2.fromOffset(280, 22),
+	TextSize = 14,
+	Text = "",
+})
+local sList = new("Frame", {
+	Position = UDim2.fromOffset(20, 60),
+	Size = UDim2.fromOffset(430, 190),
+	BackgroundTransparency = 1,
+}, shopFrame)
+new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, sList)
+local sClose = button(shopFrame, {
+	Size = UDim2.fromOffset(130, 40),
+	Position = UDim2.new(1, -150, 1, -56),
+	BackgroundColor3 = Color3.fromRGB(60, 60, 66),
+	Text = "CLOSE",
+})
+sClose.Activated:Connect(function()
+	shopFrame.Visible = false
+end)
+
+local renderShop
+local buying = false
+renderShop = function(view)
+	sTitle.Text = view.kanji .. "  " .. view.title
+	for _, c in ipairs(sList:GetChildren()) do
+		if c:IsA("Frame") then
+			c:Destroy()
+		end
+	end
+	for i, item in ipairs(view.items) do
+		local row = new("Frame", {
+			Size = UDim2.new(1, 0, 0, 56),
+			BackgroundColor3 = Color3.fromRGB(28, 28, 32),
+			LayoutOrder = i,
+		}, sList)
+		corner(row, 6)
+		textLabel(row, {
+			Position = UDim2.fromOffset(12, 4),
+			Size = UDim2.fromOffset(280, 24),
+			TextSize = 18,
+			Text = item.kanji .. "  " .. item.name,
+		})
+		textLabel(row, {
+			Position = UDim2.fromOffset(12, 28),
+			Size = UDim2.fromOffset(290, 22),
+			TextSize = 12,
+			Font = Enum.Font.Gotham,
+			TextColor3 = COLORS.gray,
+			TextWrapped = true,
+			Text = item.desc,
+		})
+		local label
+		if item.status == "owned" then
+			label = "OWNED"
+		elseif item.status == "locked" then
+			label = item.note
+		else
+			label = "¥" .. Config.FormatMoney(item.price) .. (item.sale and "  SALE" or "")
+		end
+		local b = button(row, {
+			Size = UDim2.fromOffset(112, 40),
+			Position = UDim2.new(1, -120, 0, 8),
+			TextSize = 15,
+			Text = label,
+		})
+		setButtonEnabled(b, item.status == "ok")
+		if item.status == "poor" then
+			b.Text = "¥" .. Config.FormatMoney(item.price)
+		end
+		b.Activated:Connect(function()
+			if buying or item.status ~= "ok" then
+				return
+			end
+			buying = true
+			local ok, msg, newView = R.Buy:InvokeServer(view.id, item.id)
+			buying = false
+			sMsg.Text = msg or ""
+			sMsg.TextColor3 = ok and COLORS.good or COLORS.bad
+			if ok then
+				playUI(SFX.cash, 0.6, 1.3)
+			end
+			if newView then
+				renderShop(newView)
+			end
+		end)
+	end
+end
+R.OpenShop.OnClientEvent:Connect(function(view)
+	sMsg.Text = ""
+	renderShop(view)
+	shopFrame.Visible = true
+	dialog.Visible = false
+end)
+
+--------------------------------------------------------------------------------
+-- ProximityPrompt を自分に関係あるものだけ表示する
+--------------------------------------------------------------------------------
+local prompts = {}
+local function refreshPrompt(pp)
+	local enabled = true
+	local owner = pp:GetAttribute("OwnerUserId")
+	if owner ~= nil and owner ~= player.UserId then
+		enabled = false
+	end
+	local hide = pp:GetAttribute("HideForUserId")
+	if hide ~= nil and hide == player.UserId then
+		enabled = false
+	end
+	local carry = (player:GetAttribute("CarryLoot") or 0) > 0
+	if pp:GetAttribute("CarryOnly") and not carry then
+		enabled = false
+	end
+	if pp:GetAttribute("NoCarry") and carry then
+		enabled = false
+	end
+	local myAlly = player:GetAttribute("AllyUserId") or 0
+	if pp:GetAttribute("NoAllyOnly") and myAlly ~= 0 then
+		enabled = false
+	end
+	local allyOf = pp:GetAttribute("HideForAllyOf")
+	if allyOf ~= nil and allyOf ~= 0 and allyOf == myAlly then
+		enabled = false
+	end
+	pp.Enabled = enabled
+end
+local function trackPrompt(pp)
+	if prompts[pp] then
+		return
+	end
+	prompts[pp] = true
+	refreshPrompt(pp)
+	pp.AttributeChanged:Connect(function()
+		refreshPrompt(pp)
+	end)
+	pp.AncestryChanged:Connect(function(_, parent)
+		if not parent then
+			prompts[pp] = nil
+		end
+	end)
+end
+for _, d in ipairs(workspace:GetDescendants()) do
+	if d:IsA("ProximityPrompt") then
+		trackPrompt(d)
+	end
+end
+workspace.DescendantAdded:Connect(function(d)
+	if d:IsA("ProximityPrompt") then
+		trackPrompt(d)
+	end
+end)
+
+player.AttributeChanged:Connect(function(name)
+	refreshHUD()
+	refreshWeaponPanel()
+	if name == "CarryLoot" or name == "AllyUserId" then
+		for pp in pairs(prompts) do
+			refreshPrompt(pp)
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 画面の揺れ
+--------------------------------------------------------------------------------
+local safeCheck = 0
+RunService.RenderStepped:Connect(function(dt)
+	local hum = getHum()
+	if hum then
+		if shakeAmp > 0.01 then
+			hum.CameraOffset = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * shakeAmp
+			shakeAmp *= math.exp(-dt * 14)
+		elseif hum.CameraOffset ~= Vector3.zero then
+			hum.CameraOffset = Vector3.zero
+			shakeAmp = 0
+		end
+	end
+	safeCheck += dt
+	if safeCheck > 0.4 then
+		safeCheck = 0
+		local root = getRoot()
+		safeTag.Visible = root ~= nil and Config.IsSafeZone(root.Position)
+		if os.clock() >= reloadingUntil and weaponHint.Text == "RELOADING..." then
+			refreshWeaponPanel()
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- 演出（火花・数字・銃の光）
+--------------------------------------------------------------------------------
+local function fxPart(size, cf, color, shape)
+	local p = Instance.new("Part")
+	if shape then
+		p.Shape = shape
+	end
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Parent = fxFolder
+	return p
+end
+
+local function spark(pos, heavy, color)
+	color = color or Color3.fromRGB(255, 230, 160)
+	local ball = fxPart(Vector3.one * 0.6, CFrame.new(pos), Color3.new(1, 1, 1), Enum.PartType.Ball)
+	TweenService:Create(ball, TweenInfo.new(0.16), {
+		Size = Vector3.one * (heavy and 4.5 or 2.6),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(ball, 0.2)
+	for _ = 1, heavy and 9 or 5 do
+		local dir = Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5)
+		if dir.Magnitude < 0.05 then
+			dir = Vector3.yAxis
+		end
+		dir = dir.Unit
+		local s = fxPart(Vector3.new(0.14, 0.14, 1), CFrame.lookAt(pos, pos + dir), color)
+		TweenService:Create(s, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.lookAt(pos + dir * (heavy and 4 or 2.6), pos + dir * 6),
+			Size = Vector3.new(0.05, 0.05, 0.3),
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(s, 0.25)
+	end
+	if heavy then
+		local ring = fxPart(
+			Vector3.new(0.2, 1, 1),
+			CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2),
+			color,
+			Enum.PartType.Cylinder
+		)
+		TweenService:Create(ring, TweenInfo.new(0.25), { Size = Vector3.new(0.2, 9, 9), Transparency = 1 }):Play()
+		Debris:AddItem(ring, 0.3)
+	end
+end
+
+local function floatText(pos, text, color, size)
+	local a = Instance.new("Attachment")
+	a.WorldPosition = pos
+	a.Parent = workspace.Terrain
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(160, 50)
+	bb.AlwaysOnTop = true
+	bb.LightInfluence = 0
+	bb.StudsOffset = Vector3.new(math.random() - 0.5, 2, 0)
+	bb.Adornee = a
+	bb.Parent = a
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.fromScale(1, 1)
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBlack
+	l.TextSize = size or 26
+	l.TextColor3 = color
+	l.TextStrokeTransparency = 0.2
+	l.Text = text
+	l.Parent = bb
+	TweenService:Create(bb, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		StudsOffset = bb.StudsOffset + Vector3.new(0, 2.5, 0),
+	}):Play()
+	TweenService:Create(l, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	}):Play()
+	Debris:AddItem(a, 0.9)
+end
+
+-- 敵の攻撃の予兆：頭の上が一瞬赤く光る（日本刀の受け流しの合図）
+local function watchTelegraph(model)
+	if not model:IsA("Model") then
+		return
+	end
+	model:GetAttributeChangedSignal("AttackAt"):Connect(function()
+		local head = model:FindFirstChild("Head")
+		local root = getRoot()
+		if not head or not root or (head.Position - root.Position).Magnitude > 25 then
+			return
+		end
+		local flash = fxPart(
+			Vector3.one * 0.5,
+			CFrame.new(head.Position + Vector3.new(0, 1.6, 0)),
+			Color3.fromRGB(255, 60, 50),
+			Enum.PartType.Ball
+		)
+		flash.Transparency = 0.1
+		TweenService:Create(flash, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.one * 1.6,
+			Transparency = 1,
+		}):Play()
+		Debris:AddItem(flash, 0.35)
+	end)
+end
+for _, m in ipairs(CollectionService:GetTagged("MafiaNPC")) do
+	watchTelegraph(m)
+end
+CollectionService:GetInstanceAddedSignal("MafiaNPC"):Connect(watchTelegraph)
+
+local function tracer(from, to)
+	local dist = (to - from).Magnitude
+	if dist < 0.1 then
+		return
+	end
+	local t = fxPart(
+		Vector3.new(0.12, 0.12, dist),
+		CFrame.lookAt(from, to) * CFrame.new(0, 0, -dist / 2),
+		Color3.fromRGB(255, 225, 120)
+	)
+	TweenService:Create(t, TweenInfo.new(0.09), { Transparency = 1, Size = Vector3.new(0.04, 0.04, dist) }):Play()
+	Debris:AddItem(t, 0.12)
+	local flash = fxPart(Vector3.one * 0.9, CFrame.new(from), Color3.fromRGB(255, 220, 120), Enum.PartType.Ball)
+	local l = Instance.new("PointLight")
+	l.Range = 12
+	l.Brightness = 4
+	l.Color = Color3.fromRGB(255, 200, 120)
+	l.Parent = flash
+	Debris:AddItem(flash, 0.06)
+end
+
+local function puff(pos, color)
+	for _ = 1, 6 do
+		local off = Vector3.new(math.random() - 0.5, math.random() * 0.6, math.random() - 0.5) * 3
+		local b =
+			fxPart(Vector3.one * 1.5, CFrame.new(pos + off), color or Color3.fromRGB(120, 120, 130), Enum.PartType.Ball)
+		b.Material = Enum.Material.SmoothPlastic
+		b.Transparency = 0.3
+		TweenService:Create(b, TweenInfo.new(0.6), { Size = Vector3.one * 4, Transparency = 1 }):Play()
+		Debris:AddItem(b, 0.65)
+	end
+end
+
+local function charOf(userId)
+	local p = Players:GetPlayerByUserId(userId)
+	return p and p.Character
+end
+
+R.FX.OnClientEvent:Connect(function(kind, d)
+	if kind == "hit" then
+		local heavy = d.kind == "heavy"
+		local color = d.kind == "bullet" and Color3.fromRGB(255, 200, 90)
+			or (d.kind == "npc" and Color3.fromRGB(255, 140, 120))
+			or Color3.fromRGB(255, 235, 170)
+		spark(d.pos, heavy, color)
+		local mine = d.by == player.UserId
+		local hurtMe = d.to == player.UserId
+		floatText(
+			d.pos,
+			tostring(d.dmg),
+			hurtMe and COLORS.bad or (heavy and COLORS.gold or COLORS.white),
+			heavy and 34 or 26
+		)
+		playAt(SFX.hit, d.pos, heavy and 0.8 or 0.55, heavy and 0.8 or 1.1)
+		if mine then
+			shake(heavy and 0.9 or 0.4)
+		elseif hurtMe then
+			shake(0.7)
+		end
+	elseif kind == "shot" then
+		tracer(d.from, d.to)
+		playAt(SFX.gun, d.from, d.heavy and 1 or 0.8, d.heavy and 1.05 or 1.6)
+		if not d.hit then
+			spark(d.to, false, Color3.fromRGB(255, 200, 120))
+		end
+		if d.userId == player.UserId then
+			shake(0.35)
+		end
+	elseif kind == "draw" then
+		local ch = charOf(d.userId)
+		local head = ch and ch:FindFirstChild("Head")
+		if head then
+			playAt(SFX.reload, head.Position, 0.5, 1.4)
+		end
+	elseif kind == "guard" then
+		local ch = charOf(d.userId)
+		local root = ch and ch:FindFirstChild("HumanoidRootPart")
+		if root then
+			playAt(SFX.draw, root.Position, 0.45, 1.6)
+			local arc = fxPart(
+				Vector3.new(0.2, 5, 5),
+				root.CFrame * CFrame.new(0, 0.5, -1.6) * CFrame.Angles(0, math.pi / 2, 0),
+				Color3.fromRGB(190, 220, 255),
+				Enum.PartType.Cylinder
+			)
+			arc.Transparency = 0.55
+			TweenService:Create(arc, TweenInfo.new(Config.PARRY_WINDOW), { Transparency = 1 }):Play()
+			Debris:AddItem(arc, Config.PARRY_WINDOW + 0.1)
+		end
+	elseif kind == "parry" then
+		spark(d.pos, true, Color3.fromRGB(200, 230, 255))
+		spark(d.pos, true, Color3.fromRGB(255, 255, 255))
+		playAt(SFX.hit, d.pos, 1, 1.9)
+		floatText(d.pos + Vector3.new(0, 1.5, 0), "PARRY", Color3.fromRGB(190, 225, 255), 34)
+		if d.to == player.UserId or d.by == player.UserId then
+			shake(0.6)
+		end
+	elseif kind == "shotCancel" then
+		toast("Knocked off aim!", "bad")
+	elseif kind == "reload" then
+		reloadingUntil = os.clock() + d.time
+		refreshWeaponPanel()
+		local root = getRoot()
+		if root then
+			playAt(SFX.reload, root.Position, 0.5, 0.9)
+		end
+	elseif kind == "ko" then
+		if d.userId == player.UserId then
+			floatText(d.pos + Vector3.new(0, 1.5, 0), "+¥" .. Config.FormatMoney(d.amount), COLORS.gold, 30)
+			playUI(SFX.cash, 0.5, 1.1)
+		end
+		playAt(SFX.ko, d.pos, 0.5, 1)
+	elseif kind == "cash" then
+		floatText(d.pos + Vector3.new(0, 2, 0), "+¥" .. Config.FormatMoney(d.amount), COLORS.gold, 32)
+		playUI(SFX.cash, 0.6, 1.25)
+	elseif kind == "claim" then
+		local ring = fxPart(
+			Vector3.new(0.3, 2, 2),
+			CFrame.new(d.pos) * CFrame.Angles(0, 0, math.pi / 2),
+			d.color,
+			Enum.PartType.Cylinder
+		)
+		TweenService:Create(ring, TweenInfo.new(0.5), { Size = Vector3.new(0.3, 22, 22), Transparency = 1 }):Play()
+		Debris:AddItem(ring, 0.55)
+		playAt(SFX.draw, d.pos, 0.7, 0.9)
+	elseif kind == "alarm" then
+		for i = 0, 3 do
+			task.delay(i * 0.35, function()
+				playAt(SFX.alarm, d.pos, 0.8, 0.55)
+			end)
+		end
+	elseif kind == "poof" then
+		puff(d.pos)
+	end
+end)
+
+-- 殴られた・撃たれたときに少し飛ばされる
+R.Knockback.OnClientEvent:Connect(function(vel)
+	local root = getRoot()
+	if not root then
+		return
+	end
+	local a = Instance.new("Attachment")
+	a.Parent = root
+	local lv = Instance.new("LinearVelocity")
+	lv.Attachment0 = a
+	lv.MaxForce = 40000
+	lv.VectorVelocity = vel
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.Parent = root
+	Debris:AddItem(lv, 0.12)
+	Debris:AddItem(a, 0.12)
+end)
+
+--------------------------------------------------------------------------------
+-- 狙い（一番近い敵 / 視点の向き）
+--------------------------------------------------------------------------------
+local function isHostileModel(m)
+	if not m or not m.Parent then
+		return false
+	end
+	local h = m:FindFirstChildOfClass("Humanoid")
+	if not h or h.Health <= 0 then
+		return false
+	end
+	if CollectionService:HasTag(m, "MafiaNPC") then
+		return m:GetAttribute("Hostile") == true
+	end
+	local p = Players:GetPlayerFromCharacter(m)
+	if p and p ~= player and Config.PVP_ENABLED then
+		local r = m:FindFirstChild("HumanoidRootPart")
+		local me = getRoot()
+		return r ~= nil and me ~= nil and not Config.IsSafeZone(r.Position) and not Config.IsSafeZone(me.Position)
+	end
+	return false
+end
+
+local function candidates()
+	local list = CollectionService:GetTagged("MafiaNPC")
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= player and p.Character then
+			table.insert(list, p.Character)
+		end
+	end
+	return list
+end
+
+-- 近接: 近くて、自分かカメラの向いている方にいる敵
+local function pickMeleeTarget(range)
+	local me = getRoot()
+	if not me then
+		return nil
+	end
+	local look = flat(me.CFrame.LookVector).Unit
+	local camLook = flat(workspace.CurrentCamera.CFrame.LookVector)
+	camLook = camLook.Magnitude > 0.01 and camLook.Unit or look
+	local best, bestScore
+	for _, m in ipairs(candidates()) do
+		if isHostileModel(m) then
+			local r = m:FindFirstChild("HumanoidRootPart")
+			if r then
+				local off = flat(r.Position - me.Position)
+				local d = off.Magnitude
+				if d <= range then
+					local dir = d > 0.01 and off.Unit or look
+					local facing = math.max(dir:Dot(look), dir:Dot(camLook))
+					local score = d - facing * 3
+					if not bestScore or score < bestScore then
+						best, bestScore = m, score
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function faceTarget(m)
+	local me = getRoot()
+	local r = m and m:FindFirstChild("HumanoidRootPart")
+	if me and r then
+		local p = Vector3.new(r.Position.X, me.Position.Y, r.Position.Z)
+		if (p - me.Position).Magnitude > 0.1 then
+			me.CFrame = CFrame.lookAt(me.Position, p)
+		end
+	end
+end
+
+-- 銃: マウス（スマホは画面の真ん中）の方向に近い敵。なければ近くの敵
+local function pickGunTarget(range)
+	local cam = workspace.CurrentCamera
+	local ray, minDot
+	if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+		local v = cam.ViewportSize
+		ray, minDot = cam:ViewportPointToRay(v.X / 2, v.Y / 2), 0.8
+	else
+		local m = UserInputService:GetMouseLocation()
+		ray, minDot = cam:ViewportPointToRay(m.X, m.Y), 0.94
+	end
+	local me = getRoot()
+	if not me then
+		return nil, nil
+	end
+	local bestCone, bestDot, bestClose, closeDist
+	for _, m in ipairs(candidates()) do
+		if isHostileModel(m) then
+			local r = m:FindFirstChild("HumanoidRootPart")
+			local dist = r and (r.Position - me.Position).Magnitude
+			if r and dist <= range then
+				local dot = (r.Position - ray.Origin).Unit:Dot(ray.Direction.Unit)
+				if dot >= minDot and (not bestDot or dot > bestDot) then
+					bestCone, bestDot = m, dot
+				end
+				if dist < 12 and (not closeDist or dist < closeDist) then
+					bestClose, closeDist = m, dist
+				end
+			end
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character, fxFolder }
+	local res = workspace:Raycast(ray.Origin, ray.Direction.Unit * 300, params)
+	local aimPos = res and res.Position or (ray.Origin + ray.Direction.Unit * 300)
+	return bestCone or bestClose, aimPos
+end
+
+--------------------------------------------------------------------------------
+-- 攻撃・踏み込み・リロード
+--------------------------------------------------------------------------------
+local lastSwing, localCombo = 0, 0
+local lastShotClient = 0
+local lastDash = -10
+
+local function onActivate(tool)
+	local id = tool:GetAttribute("WeaponId")
+	local w = id and Config.Weapons[id]
+	local hum = getHum()
+	if not w or not hum or hum.Health <= 0 then
+		return
+	end
+	local t = os.clock()
+	if w.melee then
+		if t - lastSwing < w.cooldown then
+			return
+		end
+		if t - lastSwing > Config.COMBO_RESET then
+			localCombo = 1
+		else
+			localCombo = localCombo % #w.damage + 1
+		end
+		lastSwing = t
+		local target = pickMeleeTarget(w.range + 1.5)
+		if target then
+			faceTarget(target)
+		end
+		-- Roblox標準の Animate スクリプトが拾って振りのアニメを出す
+		local anim = Instance.new("StringValue")
+		anim.Name = "toolanim"
+		anim.Value = localCombo == #w.damage and "Lunge" or "Slash"
+		anim.Parent = tool
+		local root = getRoot()
+		if root then
+			playAt(SFX.swing, root.Position, 0.45, (id == "Fists" and 1.5 or 1) + localCombo * 0.06)
+		end
+		R.Attack:FireServer(id, target)
+	else
+		if t - lastShotClient < w.cooldown then
+			return
+		end
+		if t - lastShotClient > 1.5 then
+			-- 構え（サーバー側で 0.3 秒待つ）
+			lastShotClient = t + w.drawTime
+		else
+			lastShotClient = t
+		end
+		local target, aimPos = pickGunTarget(w.range)
+		if target then
+			faceTarget(target)
+		elseif aimPos then
+			local root = getRoot()
+			if root then
+				local p = Vector3.new(aimPos.X, root.Position.Y, aimPos.Z)
+				if (p - root.Position).Magnitude > 1 then
+					root.CFrame = CFrame.lookAt(root.Position, p)
+				end
+			end
+		end
+		R.Shoot:FireServer(id, target, aimPos)
+	end
+end
+
+local function dash()
+	local w = equipped and Config.Weapons[equipped:GetAttribute("WeaponId")]
+	if not w or not w.dash then
+		return
+	end
+	local root, hum = getRoot(), getHum()
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+	if os.clock() - lastDash < Config.DASH_COOLDOWN then
+		return
+	end
+	lastDash = os.clock()
+	local target = pickMeleeTarget(22)
+	local dir, duration
+	if target then
+		local off = flat(target.HumanoidRootPart.Position - root.Position)
+		dir = off.Magnitude > 0.1 and off.Unit or flat(root.CFrame.LookVector).Unit
+		duration = math.clamp((off.Magnitude - 4) / Config.DASH_SPEED, 0.04, 0.2)
+		faceTarget(target)
+	else
+		dir = flat(root.CFrame.LookVector).Unit
+		duration = 0.16
+	end
+	local a = Instance.new("Attachment")
+	a.Parent = root
+	local lv = Instance.new("LinearVelocity")
+	lv.Attachment0 = a
+	lv.MaxForce = 1000000
+	lv.VectorVelocity = dir * Config.DASH_SPEED
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.Parent = root
+	Debris:AddItem(lv, duration)
+	Debris:AddItem(a, duration)
+	playAt(SFX.draw, root.Position, 0.5, 1.3)
+	shake(0.25)
+	-- 残像
+	for i = 0, 2 do
+		task.delay(i * 0.04, function()
+			if root.Parent then
+				local ghost = fxPart(Vector3.new(2, 4.5, 1), root.CFrame, Color3.fromRGB(255, 255, 255))
+				ghost.Transparency = 0.6
+				TweenService:Create(ghost, TweenInfo.new(0.25), { Transparency = 1 }):Play()
+				Debris:AddItem(ghost, 0.3)
+			end
+		end)
+	end
+end
+
+local function onEquipChanged()
+	ContextActionService:UnbindAction("MafiaDash")
+	ContextActionService:UnbindAction("MafiaReload")
+	ContextActionService:UnbindAction("MafiaParry")
+	local id = equipped and equipped:GetAttribute("WeaponId")
+	local w = id and Config.Weapons[id]
+	if w and w.dash then
+		ContextActionService:BindAction("MafiaDash", function(_, inputState)
+			if inputState == Enum.UserInputState.Begin then
+				dash()
+			end
+			return Enum.ContextActionResult.Sink
+		end, true, Enum.KeyCode.Q, Enum.KeyCode.ButtonL1)
+		ContextActionService:SetTitle("MafiaDash", "DASH")
+		ContextActionService:SetPosition("MafiaDash", UDim2.new(1, -170, 1, -150))
+	end
+	if w and w.parry then
+		ContextActionService:BindAction("MafiaParry", function(_, inputState)
+			if inputState == Enum.UserInputState.Begin then
+				R.Parry:FireServer()
+			end
+			return Enum.ContextActionResult.Sink
+		end, true, Enum.KeyCode.F, Enum.KeyCode.ButtonX)
+		ContextActionService:SetTitle("MafiaParry", "GUARD")
+		ContextActionService:SetPosition("MafiaParry", UDim2.new(1, -240, 1, -110))
+	end
+	if w and w.gun then
+		ContextActionService:BindAction("MafiaReload", function(_, inputState)
+			if inputState == Enum.UserInputState.Begin then
+				R.Reload:FireServer()
+			end
+			return Enum.ContextActionResult.Sink
+		end, true, Enum.KeyCode.R, Enum.KeyCode.ButtonY)
+		ContextActionService:SetTitle("MafiaReload", "RELOAD")
+		ContextActionService:SetPosition("MafiaReload", UDim2.new(1, -170, 1, -150))
+	end
+	refreshWeaponPanel()
+end
+
+local hooked = setmetatable({}, { __mode = "k" })
+local function hookTool(tool)
+	if not tool:IsA("Tool") or hooked[tool] then
+		return
+	end
+	hooked[tool] = true
+	tool.Equipped:Connect(function()
+		equipped = tool
+		onEquipChanged()
+	end)
+	tool.Unequipped:Connect(function()
+		if equipped == tool then
+			equipped = nil
+		end
+		onEquipChanged()
+	end)
+	tool.Activated:Connect(function()
+		onActivate(tool)
+	end)
+end
+local function watchContainer(c)
+	for _, t in ipairs(c:GetChildren()) do
+		hookTool(t)
+	end
+	c.ChildAdded:Connect(hookTool)
+end
+
+local function onCharacter(ch)
+	equipped = nil
+	onEquipChanged()
+	watchContainer(ch)
+	shakeAmp = 0
+end
+player.CharacterAdded:Connect(onCharacter)
+if player.Character then
+	onCharacter(player.Character)
+end
+for _, c in ipairs(player:GetChildren()) do
+	if c:IsA("Backpack") then
+		watchContainer(c)
+	end
+end
+player.ChildAdded:Connect(function(c)
+	if c:IsA("Backpack") then
+		watchContainer(c)
+	end
+end)
+
+refreshHUD()
+refreshWeaponPanel()
+]]></ProtectedString></Properties></Item></Item></Item></roblox>

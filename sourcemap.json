@@ -1,0 +1,10 @@
+{"name":"Game","className":"DataModel","children":[
+ {"name":"ReplicatedStorage","className":"ReplicatedStorage","children":[
+  {"name":"MafiaConfig","className":"ModuleScript","filePaths":["src/ReplicatedStorage/MafiaConfig.lua"]}]},
+ {"name":"ServerScriptService","className":"ServerScriptService","children":[
+  {"name":"MafiaWorld","className":"ModuleScript","filePaths":["src/ServerScriptService/MafiaWorld.lua"]},
+  {"name":"MafiaServer","className":"Script","filePaths":["src/ServerScriptService/MafiaServer.server.lua"]}]},
+ {"name":"StarterPlayer","className":"StarterPlayer","children":[
+  {"name":"StarterPlayerScripts","className":"StarterPlayerScripts","children":[
+   {"name":"MafiaClient","className":"LocalScript","filePaths":["src/StarterPlayerScripts/MafiaClient.client.lua"]}]}]}
+]}
