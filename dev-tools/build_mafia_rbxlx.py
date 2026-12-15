@@ -15,7 +15,12 @@ def script(cls, name, path):
 def service(cls, children):
     return (f'<Item class="{cls}" referent="{nref()}"><Properties>'
             f'<string name="Name">{cls}</string></Properties>{"".join(children)}</Item>')
+# 照明は「Future」（街灯や看板の光が影を落とす）。スクリプトからは変えられないのでプレイスファイルで設定する
+lighting = (f'<Item class="Lighting" referent="{nref()}"><Properties>'
+            '<string name="Name">Lighting</string><token name="Technology">4</token>'
+            '</Properties></Item>')
 body = [
+    lighting,
     service("ReplicatedStorage", [script("ModuleScript", "MafiaConfig", src/"ReplicatedStorage/MafiaConfig.lua")]),
     service("ServerScriptService", [
         script("ModuleScript", "MafiaWorld", src/"ServerScriptService/MafiaWorld.lua"),

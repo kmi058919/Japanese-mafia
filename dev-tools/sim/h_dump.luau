@@ -40,6 +40,7 @@ for _, d in ipairs(workspace:GetDescendants()) do
 			tr = dd.props.Transparency or 0,
 			sh = (dd.props.Shape and dd.props.Shape.Name) or (d.ClassName == "WedgePart" and "Wedge") or "Block",
 			cls = d.ClassName,
+			rf = dd.props.Reflectance or 0,
 		}
 		local texts = {}
 		for _, g in ipairs(d:GetChildren()) do
@@ -47,7 +48,7 @@ for _, d in ipairs(workspace:GetDescendants()) do
 				for _, l in ipairs(g:GetDescendants()) do
 					if l:IsA("TextLabel") and l.Text ~= "" then
 						local tc = l.TextColor3
-						table.insert(texts, { kind = "s", face = g.Face.Name, text = l.Text, c = { tc.R, tc.G, tc.B }, bg = l.BackgroundTransparency < 1 and { l.BackgroundColor3.R, l.BackgroundColor3.G, l.BackgroundColor3.B } or false })
+						table.insert(texts, { kind = "s", face = g.Face.Name, text = l.Text, li = D[g].props.LightInfluence or 0, br = D[g].props.Brightness or 1, c = { tc.R, tc.G, tc.B }, bg = l.BackgroundTransparency < 1 and { l.BackgroundColor3.R, l.BackgroundColor3.G, l.BackgroundColor3.B } or false })
 					end
 				end
 			elseif g:IsA("BillboardGui") then
@@ -65,7 +66,7 @@ for _, d in ipairs(workspace:GetDescendants()) do
 				end
 			elseif g:IsA("PointLight") or g:IsA("SpotLight") or g:IsA("SurfaceLight") then
 				local lc = g.Color
-				rec.light = { lc.R, lc.G, lc.B, g.Range, g.Brightness }
+				rec.light = { lc.R, lc.G, lc.B, g.Range, g.Brightness, g.ClassName == "SpotLight" and 1 or 0 }
 			end
 		end
 		if #texts > 0 then rec.t = texts end

@@ -26,6 +26,46 @@ const moon = new THREE.DirectionalLight(0xa0a8ff, 0.5);
 moon.position.set(-60, 120, 40);
 scene.add(moon);
 
+
+// ---- Roblox の素材をそれっぽく見せる手続き的テクスチャ（白黒、色は部品の色を掛ける） ----
+function mkTex(draw, px = 256) {
+  const c = document.createElement('canvas'); c.width = c.height = px;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, px, px);
+  draw(g, px);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function noise(g, px, n, a, b, sz) { for (let i = 0; i < n; i++) { const v = Math.floor(a + R() * (b - a)); g.fillStyle = `rgb(${v},${v},${v})`; const s = sz * (0.5 + R()); g.fillRect(R() * px, R() * px, s, s); } }
+const TEX = {
+  Concrete: [8, mkTex((g, px) => { noise(g, px, 9000, 190, 255, 2); noise(g, px, 40, 200, 235, 30); })],
+  Plaster: [8, mkTex((g, px) => { noise(g, px, 3000, 215, 255, 3); noise(g, px, 30, 220, 245, 40); })],
+  Asphalt: [6, mkTex((g, px) => { noise(g, px, 14000, 150, 255, 2); })],
+  Pavement: [4, mkTex((g, px) => { noise(g, px, 5000, 200, 255, 2); g.fillStyle = '#9a9a9a'; for (let i = 0; i <= px; i += px / 2) { g.fillRect(i - 2, 0, 4, px); g.fillRect(0, i - 2, px, 4); } })],
+  Brick: [4, mkTex((g, px) => { g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, px, px); const bh = px / 8, bw = px / 4; for (let r = 0; r < 8; r++) for (let k = -1; k < 5; k++) { const v = 200 + R() * 55 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(k * bw + (r % 2) * bw / 2 + 3, r * bh + 3, bw - 6, bh - 6); } })],
+  CeramicTiles: [2.4, mkTex((g, px) => { g.fillStyle = '#b4b4b4'; g.fillRect(0, 0, px, px); const n = 4, t = px / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const v = 222 + R() * 33 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(i * t + 3, j * t + 3, t - 6, t - 6); } })],
+  WoodPlanks: [4, mkTex((g, px) => { noise(g, px, 3000, 200, 255, 3); g.fillStyle = '#7a7a7a'; for (let i = 0; i < px; i += px / 4) g.fillRect(0, i, px, 4); })],
+  Wood: [4, mkTex((g, px) => { for (let i = 0; i < 60; i++) { const v = 190 + R() * 65 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, R() * px, px, 1 + R() * 3); } })],
+  CorrodedMetal: [5, mkTex((g, px) => { noise(g, px, 4000, 150, 255, 3); for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(120,80,50,${0.2 + R() * 0.3})`; g.beginPath(); g.arc(R() * px, R() * px, 4 + R() * 22, 0, 7); g.fill(); } })],
+  Metal: [4, mkTex((g, px) => { for (let i = 0; i < px; i += 2) { const v = 225 + R() * 30 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, i, px, 2); } })],
+  DiamondPlate: [2, mkTex((g, px) => { g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, px, px); g.fillStyle = '#fff'; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) g.fillRect(i * px / 8 + 8, j * px / 8 + 8, 16, 6); })],
+  Cobblestone: [4, mkTex((g, px) => { g.fillStyle = '#808080'; g.fillRect(0, 0, px, px); for (let i = 0; i < 70; i++) { const v = 180 + R() * 75 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.ellipse(R() * px, R() * px, 14 + R() * 10, 10 + R() * 8, R() * 3, 0, 7); g.fill(); } })],
+  Slate: [6, mkTex((g, px) => { for (let i = 0; i < 40; i++) { const v = 180 + R() * 75 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, R() * px, px, 4 + R() * 14); } })],
+  Marble: [8, mkTex((g, px) => { g.strokeStyle = 'rgba(150,150,150,0.5)'; for (let i = 0; i < 14; i++) { g.lineWidth = 1 + R() * 2; g.beginPath(); let x = R() * px, y = 0; g.moveTo(x, y); while (y < px) { x += (R() - 0.5) * 30; y += 20; g.lineTo(x, y); } g.stroke(); } })],
+  Fabric: [2, mkTex((g, px) => { for (let i = 0; i < px; i += 4) { g.fillStyle = 'rgba(0,0,0,0.08)'; g.fillRect(i, 0, 2, px); g.fillRect(0, i, px, 2); } })],
+  ClayRoofTiles: [2, mkTex((g, px) => { for (let r = 0; r < 4; r++) { const grd = g.createLinearGradient(0, r * px / 4, 0, (r + 1) * px / 4); grd.addColorStop(0, '#fff'); grd.addColorStop(1, '#8a8a8a'); g.fillStyle = grd; g.fillRect(0, r * px / 4, px, px / 4); } })],
+  Cardboard: [3, mkTex((g, px) => { noise(g, px, 2000, 210, 255, 3); })],
+};
+TEX.Brick[1].rotation = 0;
+// 箱の面ごとに、大きさに合わせて UV を伸ばす（模様の大きさをそろえる）
+function scaleBoxUV(geo, sx, sy, sz, tile) {
+  const uv = geo.attributes.uv; const dims = [[sz, sy], [sz, sy], [sx, sz], [sx, sz], [sx, sy], [sx, sy]];
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * dims[f][0] / tile, uv.getY(i) * dims[f][1] / tile); }
+  uv.needsUpdate = true;
+}
+const ROUGH = { Metal: 0.35, DiamondPlate: 0.45, Marble: 0.3, Glass: 0.1, SmoothPlastic: 0.55, Slate: 0.7, CeramicTiles: 0.45 };
+
 const parts = await (await fetch('scene.json')).json();
 const fontFam = '"IPAGothic","WenQuanYi Zen Hei",sans-serif';
 
@@ -88,15 +128,18 @@ for (const p of parts) {
     else geo = new THREE.BoxGeometry(sx, sy, sz);
     const col = new THREE.Color().setRGB(p.c[0], p.c[1], p.c[2], THREE.SRGBColorSpace);
     let mat;
+    const T = TEX[p.mat];
+    if (T && geo.type === 'BoxGeometry') scaleBoxUV(geo, sx, sy, sz, T[0]);
+    const rf = p.rf || 0;
     if (p.mat === 'Neon') mat = new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.6) });
-    else if (p.mat === 'Glass') mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.1, metalness: 0.3, transparent: true, opacity: Math.max(0.25, 1 - Math.max(p.tr, 0.5)) });
-    else mat = new THREE.MeshStandardMaterial({ color: col, roughness: p.mat === 'Metal' || p.mat === 'DiamondPlate' ? 0.4 : 0.85, metalness: p.mat === 'Metal' ? 0.5 : 0.0 });
-    if (p.tr > 0 && p.mat !== 'Glass') { mat.transparent = true; mat.opacity = 1 - p.tr; }
+    else if (p.mat === 'Glass') mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.08, metalness: 0.6, transparent: true, opacity: Math.max(0.35, 1 - p.tr * 0.8) });
+    else mat = new THREE.MeshStandardMaterial({ color: col, map: T ? T[1] : null, roughness: rf > 0.2 ? 0.12 : (ROUGH[p.mat] ?? 0.88), metalness: p.mat === 'Metal' || p.mat === 'DiamondPlate' ? 0.45 : (rf > 0.2 ? 0.5 : 0.0) });
+    if (p.tr > 0 && p.mat !== 'Glass') { mat.transparent = true; mat.opacity = 1 - p.tr; mat.depthWrite = false; if (p.mat === 'Neon') mat.blending = THREE.AdditiveBlending; }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.matrixAutoUpdate = false; mesh.matrix.copy(mat4);
     scene.add(mesh);
   }
-  if (p.light && lights < 60) {
+  if (p.light && lights < (+params.get('maxl') || 160)) {
     const L = new THREE.PointLight(new THREE.Color(p.light[0], p.light[1], p.light[2]), p.light[4] * 25, p.light[3] * 1.4, 1.6);
     L.position.set(p.p[0], p.p[1], p.p[2]);
     scene.add(L); lights++;
@@ -109,7 +152,11 @@ for (const p of parts) {
       const ext = v => Math.abs(v.x)*p.s[0] + Math.abs(v.y)*p.s[1] + Math.abs(v.z)*p.s[2];
       const w = ext(r), h = ext(u), d = ext(n);
       const tex = textCanvas(t.text.split('\n'), rgb(t.c), w * 40, h * 40, t.bg ? rgb(t.bg) : null);
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+      const lit = (t.li ?? 0) >= 0.5;
+      const br = Math.min(t.br ?? 1, 2.6);
+      const lm = lit ? new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.9 })
+                     : new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false, color: new THREE.Color(1, 1, 1).multiplyScalar(0.55 + br * 0.4) });
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lm);
       const basis = new THREE.Matrix4().makeBasis(r, u, n);
       basis.setPosition(n.clone().multiplyScalar(d/2 + 0.03));
       plane.matrixAutoUpdate = false;
@@ -143,7 +190,7 @@ if (view === 'top') {
 }
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.7, 0.5, 0.75));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), +params.get('bloom') || 0.6, 0.5, 0.92));
 composer.addPass(new OutputPass());
 composer.render();
 window.__done = true;

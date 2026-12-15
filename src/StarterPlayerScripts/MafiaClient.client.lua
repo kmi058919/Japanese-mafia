@@ -1818,3 +1818,52 @@ end)
 
 refreshHUD()
 refreshWeaponPanel()
+
+--------------------------------------------------------------------------------
+-- 古い看板のちらつき（見た目だけなので各プレイヤーの画面で動かす）
+--------------------------------------------------------------------------------
+do
+	local flickers: { [BasePart]: { guis: { SurfaceGui }, base: { number }, nextAt: number, off: boolean } } = {}
+	local function track(d: Instance)
+		if d:IsA("BasePart") and d:GetAttribute("Flicker") and not flickers[d] then
+			local guis, base = {}, {}
+			for _, g in ipairs(d:GetChildren()) do
+				if g:IsA("SurfaceGui") then
+					table.insert(guis, g)
+					table.insert(base, g.Brightness)
+				end
+			end
+			flickers[d] = { guis = guis, base = base, nextAt = os.clock() + math.random() * 4, off = false }
+		end
+	end
+	task.spawn(function()
+		local mapFolder = workspace:WaitForChild("Map", 30)
+		if not mapFolder then
+			return
+		end
+		for _, d in ipairs(mapFolder:GetDescendants()) do
+			track(d)
+		end
+		mapFolder.DescendantAdded:Connect(track)
+		while true do
+			task.wait(0.05)
+			local now = os.clock()
+			for part, f in pairs(flickers) do
+				if not part.Parent then
+					flickers[part] = nil
+				elseif now >= f.nextAt then
+					f.off = not f.off
+					for i, g in ipairs(f.guis) do
+						g.Brightness = f.off and f.base[i] * 0.12 or f.base[i]
+					end
+					-- 消えるのは一瞬、点いているのは長め（たまに続けてパチパチする）
+					f.nextAt = now
+						+ (
+							f.off and (0.04 + math.random() * 0.12)
+							or (math.random() < 0.3 and 0.08 or 1 + math.random() * 5)
+						)
+				end
+			end
+		end
+	end)
+end
