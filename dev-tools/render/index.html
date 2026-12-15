@@ -91,8 +91,13 @@ for (const f of ['Antique','Bodoni','Garamond','Merriweather','Fondamento','Gren
 for (const f of ['Kalam','IndieFlower','PatrickHand','PermanentMarker','AmaticSC']) FONT_MAP[f] = 'italic 700 SIZEpx "FreeSerif","IPAGothic",serif';
 for (const f of ['Arcade','Code','RobotoMono','SpecialElite','Michroma','Sarpanch']) FONT_MAP[f] = '800 SIZEpx "JetBrains Mono","IPAGothic",monospace';
 for (const f of ['Bangers','LuckiestGuy','FredokaOne','Oswald','RobotoCondensed','Highway']) FONT_MAP[f] = '900 SIZEpx "Inter Display","IPAGothic",sans-serif';
+// ゲームの日本語の字体（RichText の font family="rbxassetid://..."）に近い字体
+const JP_FAMILY = { '12187369639': '"Noto Serif JP"', '12188570269': '"Rounded Mplus 1c"', '12187364147': '"IBM Plex Sans JP"' };
 function textCanvas(lines, color, wPx, hPx, bg, font) {
-  const fmt = FONT_MAP[font] || `900 SIZEpx ${fontFam}`;
+  let fmt = FONT_MAP[font] || `900 SIZEpx ${fontFam}`;
+  const m = lines.join('\n').match(/family="rbxassetid:\/\/(\d+)"/);
+  if (m && JP_FAMILY[m[1]]) fmt = fmt.replace('"IPAGothic"', `${JP_FAMILY[m[1]]},"IPAGothic"`);
+  lines = lines.map(l => l.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
   const c = document.createElement('canvas');
   c.width = Math.max(16, Math.min(2048, Math.round(wPx)));
   c.height = Math.max(16, Math.min(2048, Math.round(hPx)));

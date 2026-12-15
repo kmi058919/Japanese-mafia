@@ -244,7 +244,114 @@ local function vertical(s)
 	return table.concat(chars, "\n")
 end
 
+-- 日本語の字体。Roblox は漢字・かなを決まった1つの字体で描くので、
+-- 看板の英字の字体に合わせて日本語の字体も変える（RichText の font family で日本語の部分だけ）
+--   mincho = 明朝（筆の止め・はね。老舗・和食・質屋）
+--   round  = 丸ゴシック（やわらかい。カラオケ・遊び・甘いもの）
+--   plex   = 角ゴシック（細身で硬い。機械・夜の店・事務所）
+--   gothic = Roblox のいつもの字体
+local JP_FONTS = {
+	mincho = { id = 12187369639, weight = "Heavy" }, -- Noto Serif JP
+	round = { id = 12188570269, weight = "Heavy" }, -- M PLUS Rounded 1c
+	plex = { id = 12187364147, weight = "Bold" }, -- IBM Plex Sans JP
+}
+local JP_BY_FONT: { [string]: string } = {}
+for _, n in ipairs({
+	"Antique",
+	"Bodoni",
+	"Garamond",
+	"Merriweather",
+	"Fondamento",
+	"Fantasy",
+	"GrenzeGotisch",
+	"SpecialElite",
+}) do
+	JP_BY_FONT[n] = "mincho"
+end
+for _, n in ipairs({
+	"FredokaOne",
+	"Bangers",
+	"LuckiestGuy",
+	"Kalam",
+	"IndieFlower",
+	"PatrickHand",
+	"PermanentMarker",
+	"Cartoon",
+	"Nunito",
+	"AmaticSC",
+}) do
+	JP_BY_FONT[n] = "round"
+end
+for _, n in ipairs({
+	"Oswald",
+	"Michroma",
+	"Arcade",
+	"Sarpanch",
+	"RobotoCondensed",
+	"Highway",
+	"Code",
+	"RobotoMono",
+	"SciFi",
+	"Jura",
+}) do
+	JP_BY_FONT[n] = "plex"
+end
+
+-- 店の看板の日本語の字体。英字の字体で決まらないときは店ごとにばらばら
+-- （街の並びを変えないよう、字体だけは別の乱数を使う）
+local fontRng = Random.new(5150)
+local function shopJp(font: Enum.Font?): string
+	local byFont = font and JP_BY_FONT[font.Name]
+	if byFont then
+		return byFont
+	end
+	local r = fontRng:NextNumber()
+	return r < 0.3 and "gothic" or r < 0.58 and "mincho" or r < 0.8 and "plex" or "round"
+end
+
+local function escapeRich(s: string): string
+	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+-- 日本語の文字（ASCII 以外）の続きを <font family=...> で囲む。日本語がなければ nil
+local function jpRich(text: string, style: string?): string?
+	local jf = style and JP_FONTS[style]
+	if not jf or not text:find("[\128-\255]") then
+		return nil
+	end
+	local out = {}
+	local run, runJp = {}, false
+	local function flush()
+		if #run == 0 then
+			return
+		end
+		local s = table.concat(run)
+		if runJp then
+			table.insert(out, `<font family="rbxassetid://{jf.id}" weight="{jf.weight}">{s}</font>`)
+		else
+			table.insert(out, escapeRich(s))
+		end
+		run = {}
+	end
+	for _, code in utf8.codes(text) do
+		-- 空白と改行（縦書き）は前の続きに入れる
+		if (code == 32 or code == 10) and #run > 0 then
+			table.insert(run, utf8.char(code))
+			continue
+		end
+		local isJp = code > 127
+		if isJp ~= runJp then
+			flush()
+		end
+		runJp = isJp
+		table.insert(run, utf8.char(code))
+	end
+	flush()
+	return table.concat(out)
+end
+
 -- 部品の面に文字を貼る
+--   jp          : 日本語の字体（mincho/round/plex/gothic）。なければ英字の字体から決める
 --   lit = true  : 周りの明かりで照らされる（光らない看板・古い看板）
 --   lit = false : 自分で光る（行灯・ネオン）
 --   bg          : 背景の色（行灯の板）
@@ -274,9 +381,13 @@ local function label(p, face, text, color, opts)
 		t.Position = UDim2.fromScale(pad, pad)
 		t.BackgroundTransparency = 1
 	end
-	t.Text = opts.vertical and vertical(text) or text
+	local shown = opts.vertical and vertical(text) or text
+	local font = opts.font or Enum.Font.GothamBlack
+	local rich = jpRich(shown, opts.jp or JP_BY_FONT[font.Name])
+	t.RichText = rich ~= nil
+	t.Text = rich or shown
 	t.TextScaled = true
-	t.Font = opts.font or Enum.Font.GothamBlack
+	t.Font = font
 	t.TextColor3 = color
 	t.TextStrokeColor3 = opts.stroke or Color3.new(0, 0, 0)
 	t.TextStrokeTransparency = opts.strokeT or 0.5
@@ -297,6 +408,7 @@ local function lightbox(parent, size, cf, text, bg, fg, opts)
 			lit = opts.dead, -- 電気の消えた看板
 			vertical = opts.vertical,
 			font = opts.font or Enum.Font.GothamBold,
+			jp = opts.jp or shopJp(opts.font),
 			pad = opts.pad or 0.1,
 			strokeT = 1,
 			pps = opts.pps,
@@ -569,10 +681,12 @@ end
 local function ghostSign(F: Face, u: number, v: number, w: number, h: number, text: string, paint: Color3, ink: Color3)
 	local p = fpanel(F, u, v, w, h, 0.02, paint, M.SmoothPlastic, 0.05)
 	p.Transparency = rand(0.72, 0.84)
+	local font = pick({ Enum.Font.Antique, Enum.Font.GothamBlack, Enum.Font.Bodoni })
 	local _, t = label(p, Enum.NormalId.Front, text, ink, {
 		lit = true,
 		strokeT = 1,
-		font = pick({ Enum.Font.Antique, Enum.Font.GothamBlack, Enum.Font.Bodoni }),
+		font = font,
+		jp = shopJp(font),
 		pad = 0.08,
 	})
 	t.TextTransparency = rand(0.35, 0.55)
@@ -1931,8 +2045,9 @@ KINDS.fun = {
 				M.SmoothPlastic
 			)
 		)
-		label(vs, Enum.NormalId.Right, names[1], accent, { vertical = true, brightness = 2.3 })
-		label(vs, Enum.NormalId.Left, names[1], accent, { vertical = true, brightness = 2.3 })
+		local funJp = JP_BY_FONT[names[3].Name] or "round"
+		label(vs, Enum.NormalId.Right, names[1], accent, { vertical = true, brightness = 2.3, jp = funJp })
+		label(vs, Enum.NormalId.Left, names[1], accent, { vertical = true, brightness = 2.3, jp = funJp })
 		neon(ctx.model, Vector3.new(0.7, vh + 0.3, 0.2), fcf(F, vu, 12 + vh / 2, 3.75), accent)
 		local glowPart = neon(ctx.model, Vector3.new(0.7, 0.2, 3.4), fcf(F, vu, 12 + vh + 0.1, 2), accent)
 		light(glowPart, 20, 1.1, accent)
@@ -4008,14 +4123,14 @@ function World.build()
 				Enum.Material.Fabric
 			)
 		)
-		label(noren, Enum.NormalId.Left, "居酒屋", Color3.new(1, 1, 1), { brightness = 1.2 })
+		label(noren, Enum.NormalId.Left, "居酒屋", Color3.new(1, 1, 1), { brightness = 1.2, jp = "mincho" })
 		local big = deco(box(m, Vector3.new(0.6, 4, 16), CFrame.new(FRONT - 0.3, 10.5, -140), C.signBg))
 		label(
 			big,
 			Enum.NormalId.Left,
 			"居酒屋 赤ちょうちん",
 			Color3.fromRGB(255, 90, 70),
-			{ brightness = 2.2 }
+			{ brightness = 2.2, jp = "round" }
 		)
 		neon(m, Vector3.new(0.3, 5, 4), CFrame.new(FRONT - 0.15, 3, -134), Color3.fromRGB(190, 140, 90))
 		neon(m, Vector3.new(0.3, 5, 4), CFrame.new(FRONT - 0.15, 3, -146), Color3.fromRGB(190, 140, 90))
