@@ -7,11 +7,21 @@ __run(6)
 a:SetAttribute("TurfClaimed", 2); a:SetAttribute("Money", 50000)
 game.ReplicatedStorage.MafiaRemotes.Promote.OnServerInvoke(a)
 __run(4)
+-- 看板の見本（20種類を同じ店名で並べる。街から離れた北の空き地）
+local World = require(game:GetService("ServerScriptService").MafiaWorld)
+World.buildSignGallery(Vector3.new(-160, 0, 400))
+World.buildSignGallery(Vector3.new(-160, 0, 440), {
+	text = "DINER", bg = Color3.fromRGB(26, 40, 44), fg = Color3.fromRGB(255, 70, 70), font = Enum.Font.Oswald, short = "D", sculpt = "cup",
+})
+local stats = {}
+for id, c in pairs(World.signDesignCount) do table.insert(stats, id .. "=" .. c) end
+table.sort(stats)
+print("SIGNS " .. table.concat(stats, " "))
 local function enc(v)
 	local t = type(v)
 	if t == "number" then
 		if v ~= v or v == math.huge or v == -math.huge then return "0" end
-		return string.format("%.4g", v)
+		return string.format("%.7g", v)
 	elseif t == "string" then
 		return '"' .. v:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub('\n', '\\n') .. '"'
 	elseif t == "boolean" then return tostring(v)
