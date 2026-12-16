@@ -344,7 +344,7 @@ local function refreshWeaponPanel()
 		if os.clock() < reloadingUntil then
 			weaponHint.Text = "RELOADING..."
 		elseif mag == 0 and ammo == 0 then
-			weaponHint.Text = "NO AMMO — black market"
+			weaponHint.Text = "NO AMMO — antique shop"
 		else
 			weaponHint.Text = w.hint
 		end
@@ -1041,8 +1041,18 @@ local function setButtonEnabled(b, on)
 	b.TextColor3 = on and COLORS.white or COLORS.gray
 end
 
+-- 話しかけて開いた画面（会話・店）は、その場から離れたら自動で閉じる
+local talkAt: Vector3? = nil
+local TALK_LEAVE = 12
+local function markTalk()
+	local ch = player.Character
+	local r = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+	talkAt = r and r.Position or nil
+end
+
 R.Dialog.OnClientEvent:Connect(function(d)
 	dialog.Visible = true
+	markTalk()
 	dMsg.Text = ""
 	dTitle.Text = d.mentor or ""
 	dLine.Text = "“" .. (d.line or "") .. "”"
@@ -1070,7 +1080,7 @@ end)
 -- 店の画面
 --------------------------------------------------------------------------------
 local shopFrame = new("Frame", {
-	Size = UDim2.fromOffset(470, 330),
+	Size = UDim2.fromOffset(470, 420),
 	Position = UDim2.fromScale(0.5, 0.55),
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	BackgroundColor3 = COLORS.panel,
@@ -1087,15 +1097,20 @@ local sTitle = textLabel(shopFrame, {
 	Text = "",
 })
 local sMsg = textLabel(shopFrame, {
-	Position = UDim2.fromOffset(20, 256),
+	Position = UDim2.new(0, 20, 1, -64),
 	Size = UDim2.fromOffset(280, 22),
 	TextSize = 14,
 	Text = "",
 })
-local sList = new("Frame", {
+local sList = new("ScrollingFrame", {
 	Position = UDim2.fromOffset(20, 60),
-	Size = UDim2.fromOffset(430, 190),
+	Size = UDim2.new(0, 436, 1, -134),
 	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 6,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
 }, shopFrame)
 new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, sList)
 local sClose = button(shopFrame, {
@@ -1119,7 +1134,7 @@ renderShop = function(view)
 	end
 	for i, item in ipairs(view.items) do
 		local row = new("Frame", {
-			Size = UDim2.new(1, 0, 0, 56),
+			Size = UDim2.new(1, -8, 0, 56),
 			BackgroundColor3 = Color3.fromRGB(28, 28, 32),
 			LayoutOrder = i,
 		}, sList)
@@ -1180,6 +1195,20 @@ R.OpenShop.OnClientEvent:Connect(function(view)
 	renderShop(view)
 	shopFrame.Visible = true
 	dialog.Visible = false
+	markTalk()
+end)
+RunService.Heartbeat:Connect(function()
+	if not talkAt or not (dialog.Visible or shopFrame.Visible) then
+		talkAt = nil
+		return
+	end
+	local ch = player.Character
+	local r = ch and ch:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not r or (r.Position - talkAt).Magnitude > TALK_LEAVE then
+		dialog.Visible = false
+		shopFrame.Visible = false
+		talkAt = nil
+	end
 end)
 
 --------------------------------------------------------------------------------
@@ -1923,415 +1952,417 @@ end)
 --------------------------------------------------------------------------------
 -- 子分パネル（育てる・武器を持たせる・名前を付ける）
 --------------------------------------------------------------------------------
-local henchButton = button(gui, {
-	Name = "HenchButton",
-	Size = UDim2.fromOffset(140, 28),
-	Position = UDim2.new(0, 12, 0.26, 130),
-	BackgroundColor3 = COLORS.panel,
-	BackgroundTransparency = 0.25,
-	TextSize = 13,
-	Text = "HENCHMEN",
-	Visible = false,
-})
-local henchPanel = new("Frame", {
-	Name = "HenchPanel",
-	Size = UDim2.fromOffset(540, 440),
-	Position = UDim2.new(0.5, -270, 0.5, -220),
-	BackgroundColor3 = COLORS.panel,
-	BackgroundTransparency = 0.05,
-	Visible = false,
-	ZIndex = 5,
-}, gui)
-corner(henchPanel, 8)
-new(
-	"Frame",
-	{ Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.red, BorderSizePixel = 0, ZIndex = 5 },
-	henchPanel
-)
-textLabel(henchPanel, {
-	Position = UDim2.fromOffset(18, 10),
-	Size = UDim2.new(1, -80, 0, 30),
-	Text = "YOUR HENCHMEN  子分",
-	Font = Enum.Font.GothamBlack,
-	TextSize = 20,
-	ZIndex = 5,
-})
-local henchHint = textLabel(henchPanel, {
-	Position = UDim2.fromOffset(18, 40),
-	Size = UDim2.new(1, -36, 0, 18),
-	Text = "Hire more from your boss at the HQ (T). Upgrades show on them right away.",
-	TextSize = 12,
-	TextColor3 = Color3.fromRGB(190, 190, 190),
-	ZIndex = 5,
-})
-local henchClose = button(henchPanel, {
-	Size = UDim2.fromOffset(36, 30),
-	Position = UDim2.new(1, -46, 0, 10),
-	Text = "X",
-	TextSize = 16,
-	ZIndex = 5,
-})
-local henchList = new("Frame", {
-	Position = UDim2.fromOffset(14, 66),
-	Size = UDim2.new(1, -28, 1, -78),
-	BackgroundTransparency = 1,
-	ZIndex = 5,
-}, henchPanel)
-new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, henchList)
+do
+	local henchButton = button(gui, {
+		Name = "HenchButton",
+		Size = UDim2.fromOffset(140, 28),
+		Position = UDim2.new(0, 12, 0.26, 130),
+		BackgroundColor3 = COLORS.panel,
+		BackgroundTransparency = 0.25,
+		TextSize = 13,
+		Text = "HENCHMEN",
+		Visible = false,
+	})
+	local henchPanel = new("Frame", {
+		Name = "HenchPanel",
+		Size = UDim2.fromOffset(540, 440),
+		Position = UDim2.new(0.5, -270, 0.5, -220),
+		BackgroundColor3 = COLORS.panel,
+		BackgroundTransparency = 0.05,
+		Visible = false,
+		ZIndex = 5,
+	}, gui)
+	corner(henchPanel, 8)
+	new(
+		"Frame",
+		{ Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.red, BorderSizePixel = 0, ZIndex = 5 },
+		henchPanel
+	)
+	textLabel(henchPanel, {
+		Position = UDim2.fromOffset(18, 10),
+		Size = UDim2.new(1, -80, 0, 30),
+		Text = "YOUR HENCHMEN  子分",
+		Font = Enum.Font.GothamBlack,
+		TextSize = 20,
+		ZIndex = 5,
+	})
+	local henchHint = textLabel(henchPanel, {
+		Position = UDim2.fromOffset(18, 40),
+		Size = UDim2.new(1, -36, 0, 18),
+		Text = "Hire more from your boss at the HQ (T). Upgrades show on them right away.",
+		TextSize = 12,
+		TextColor3 = Color3.fromRGB(190, 190, 190),
+		ZIndex = 5,
+	})
+	local henchClose = button(henchPanel, {
+		Size = UDim2.fromOffset(36, 30),
+		Position = UDim2.new(1, -46, 0, 10),
+		Text = "X",
+		TextSize = 16,
+		ZIndex = 5,
+	})
+	local henchList = new("Frame", {
+		Position = UDim2.fromOffset(14, 66),
+		Size = UDim2.new(1, -28, 1, -78),
+		BackgroundTransparency = 1,
+		ZIndex = 5,
+	}, henchPanel)
+	new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, henchList)
 
-local function henchInfos(): { any }
-	local raw = player:GetAttribute("HenchData")
-	if type(raw) ~= "string" then
-		return {}
-	end
-	local ok, list = pcall(function()
-		return HttpService:JSONDecode(raw)
-	end)
-	return ok and type(list) == "table" and list or {}
-end
-local function henchWeaponDef(id)
-	for i, w in ipairs(Config.HenchWeapons) do
-		if w.id == id then
-			return w, i
+	local function henchInfos(): { any }
+		local raw = player:GetAttribute("HenchData")
+		if type(raw) ~= "string" then
+			return {}
 		end
-	end
-	return Config.HenchWeapons[1], 1
-end
-
-local henchBusy = false
-local function henchAction(slot: number, action: string, arg: any)
-	if henchBusy then
-		return
-	end
-	henchBusy = true
-	local ok, okResult, msg = pcall(function()
-		return R.Hench:InvokeServer(action, slot, arg)
-	end)
-	henchBusy = false
-	if ok then
-		toast(tostring(msg or ""), okResult and "good" or "bad")
-		if okResult then
-			playUI(SFX.cash, 0.5, 1.2)
-		end
-	end
-end
-
-local function renderHench()
-	for _, c in ipairs(henchList:GetChildren()) do
-		if not c:IsA("UIListLayout") then
-			c:Destroy()
-		end
-	end
-	local infos = henchInfos()
-	local owned = player:GetAttribute("Henchmen") or 0
-	henchButton.Visible = owned > 0
-	henchButton.Text = "HENCHMEN (" .. owned .. ")"
-	henchHint.Visible = true
-	for slot = 1, math.min(owned, #infos) do
-		local h = infos[slot]
-		local card = new("Frame", {
-			Name = "HenchCard",
-			LayoutOrder = slot,
-			Size = UDim2.new(1, 0, 0, 108),
-			BackgroundColor3 = Color3.fromRGB(34, 32, 38),
-			ZIndex = 5,
-		}, henchList)
-		corner(card, 6)
-		local nameLabel = textLabel(card, {
-			Position = UDim2.fromOffset(12, 6),
-			Size = UDim2.fromOffset(250, 28),
-			Text = tostring(h.name),
-			Font = Enum.Font.GothamBlack,
-			TextSize = 20,
-			ZIndex = 6,
-		})
-		-- 名前を付ける（入力欄を出す）
-		local nameBox = new("TextBox", {
-			Name = "NameBox",
-			Position = UDim2.fromOffset(12, 6),
-			Size = UDim2.fromOffset(200, 28),
-			BackgroundColor3 = Color3.fromRGB(240, 240, 240),
-			TextColor3 = Color3.fromRGB(20, 20, 20),
-			Font = Enum.Font.GothamBold,
-			TextSize = 16,
-			Text = tostring(h.name),
-			PlaceholderText = "New name",
-			ClearTextOnFocus = false,
-			Visible = false,
-			ZIndex = 7,
-		}, card)
-		local renameBtn = button(card, {
-			Name = "Rename",
-			Position = UDim2.fromOffset(222, 6),
-			Size = UDim2.fromOffset(84, 28),
-			BackgroundColor3 = Color3.fromRGB(70, 70, 80),
-			TextSize = 12,
-			Text = "RENAME",
-			ZIndex = 6,
-		})
-		renameBtn.Activated:Connect(function()
-			if nameBox.Visible then
-				nameBox.Visible = false
-				nameLabel.Visible = true
-				renameBtn.Text = "RENAME"
-				local text = nameBox.Text
-				if text ~= h.name then
-					henchAction(slot, "rename", text)
-				end
-			else
-				nameBox.Visible = true
-				nameLabel.Visible = false
-				renameBtn.Text = "OK"
-				nameBox:CaptureFocus()
-			end
+		local ok, list = pcall(function()
+			return HttpService:JSONDecode(raw)
 		end)
-		local w, wi = henchWeaponDef(h.weapon)
-		local stats = string.format(
-			"HP Lv%d (%d)   Power Lv%d (x%.2f)   Weapon: %s %s",
-			h.hp,
-			Config.HENCH_HP[h.hp] or 0,
-			h.pow,
-			Config.HENCH_POWER[h.pow] or 1,
-			w.name,
-			w.kanji
-		)
-		textLabel(card, {
-			Position = UDim2.fromOffset(12, 38),
-			Size = UDim2.new(1, -24, 0, 20),
-			Text = stats,
-			TextSize = 13,
-			TextColor3 = Color3.fromRGB(210, 210, 210),
-			ZIndex = 6,
-		})
-		local function upButton(x: number, label: string, key: string, lv: number)
-			local maxed = lv >= Config.HENCH_LEVEL_MAX
-			local b = button(card, {
-				Name = "Up" .. key,
-				Position = UDim2.fromOffset(x, 66),
-				Size = UDim2.fromOffset(158, 32),
-				TextSize = 13,
-				BackgroundColor3 = maxed and Color3.fromRGB(60, 60, 64) or COLORS.red,
-				Text = maxed and (label .. " MAX")
-					or string.format("+%s  ¥%s", label, Config.FormatMoney(Config.HENCH_UPGRADE_COST[lv + 1])),
+		return ok and type(list) == "table" and list or {}
+	end
+	local function henchWeaponDef(id)
+		for i, w in ipairs(Config.HenchWeapons) do
+			if w.id == id then
+				return w, i
+			end
+		end
+		return Config.HenchWeapons[1], 1
+	end
+
+	local henchBusy = false
+	local function henchAction(slot: number, action: string, arg: any)
+		if henchBusy then
+			return
+		end
+		henchBusy = true
+		local ok, okResult, msg = pcall(function()
+			return R.Hench:InvokeServer(action, slot, arg)
+		end)
+		henchBusy = false
+		if ok then
+			toast(tostring(msg or ""), okResult and "good" or "bad")
+			if okResult then
+				playUI(SFX.cash, 0.5, 1.2)
+			end
+		end
+	end
+
+	local function renderHench()
+		for _, c in ipairs(henchList:GetChildren()) do
+			if not c:IsA("UIListLayout") then
+				c:Destroy()
+			end
+		end
+		local infos = henchInfos()
+		local owned = player:GetAttribute("Henchmen") or 0
+		henchButton.Visible = owned > 0
+		henchButton.Text = "HENCHMEN (" .. owned .. ")"
+		henchHint.Visible = true
+		for slot = 1, math.min(owned, #infos) do
+			local h = infos[slot]
+			local card = new("Frame", {
+				Name = "HenchCard",
+				LayoutOrder = slot,
+				Size = UDim2.new(1, 0, 0, 108),
+				BackgroundColor3 = Color3.fromRGB(34, 32, 38),
+				ZIndex = 5,
+			}, henchList)
+			corner(card, 6)
+			local nameLabel = textLabel(card, {
+				Position = UDim2.fromOffset(12, 6),
+				Size = UDim2.fromOffset(250, 28),
+				Text = tostring(h.name),
+				Font = Enum.Font.GothamBlack,
+				TextSize = 20,
 				ZIndex = 6,
 			})
-			b.Activated:Connect(function()
-				if not maxed then
-					henchAction(slot, "upgrade", key)
+			-- 名前を付ける（入力欄を出す）
+			local nameBox = new("TextBox", {
+				Name = "NameBox",
+				Position = UDim2.fromOffset(12, 6),
+				Size = UDim2.fromOffset(200, 28),
+				BackgroundColor3 = Color3.fromRGB(240, 240, 240),
+				TextColor3 = Color3.fromRGB(20, 20, 20),
+				Font = Enum.Font.GothamBold,
+				TextSize = 16,
+				Text = tostring(h.name),
+				PlaceholderText = "New name",
+				ClearTextOnFocus = false,
+				Visible = false,
+				ZIndex = 7,
+			}, card)
+			local renameBtn = button(card, {
+				Name = "Rename",
+				Position = UDim2.fromOffset(222, 6),
+				Size = UDim2.fromOffset(84, 28),
+				BackgroundColor3 = Color3.fromRGB(70, 70, 80),
+				TextSize = 12,
+				Text = "RENAME",
+				ZIndex = 6,
+			})
+			renameBtn.Activated:Connect(function()
+				if nameBox.Visible then
+					nameBox.Visible = false
+					nameLabel.Visible = true
+					renameBtn.Text = "RENAME"
+					local text = nameBox.Text
+					if text ~= h.name then
+						henchAction(slot, "rename", text)
+					end
+				else
+					nameBox.Visible = true
+					nameLabel.Visible = false
+					renameBtn.Text = "OK"
+					nameBox:CaptureFocus()
+				end
+			end)
+			local w, wi = henchWeaponDef(h.weapon)
+			local stats = string.format(
+				"HP Lv%d (%d)   Power Lv%d (x%.2f)   Weapon: %s %s",
+				h.hp,
+				Config.HENCH_HP[h.hp] or 0,
+				h.pow,
+				Config.HENCH_POWER[h.pow] or 1,
+				w.name,
+				w.kanji
+			)
+			textLabel(card, {
+				Position = UDim2.fromOffset(12, 38),
+				Size = UDim2.new(1, -24, 0, 20),
+				Text = stats,
+				TextSize = 13,
+				TextColor3 = Color3.fromRGB(210, 210, 210),
+				ZIndex = 6,
+			})
+			local function upButton(x: number, label: string, key: string, lv: number)
+				local maxed = lv >= Config.HENCH_LEVEL_MAX
+				local b = button(card, {
+					Name = "Up" .. key,
+					Position = UDim2.fromOffset(x, 66),
+					Size = UDim2.fromOffset(158, 32),
+					TextSize = 13,
+					BackgroundColor3 = maxed and Color3.fromRGB(60, 60, 64) or COLORS.red,
+					Text = maxed and (label .. " MAX")
+						or string.format("+%s  ¥%s", label, Config.FormatMoney(Config.HENCH_UPGRADE_COST[lv + 1])),
+					ZIndex = 6,
+				})
+				b.Activated:Connect(function()
+					if not maxed then
+						henchAction(slot, "upgrade", key)
+					end
+				end)
+			end
+			upButton(12, "HP", "hp", h.hp)
+			upButton(176, "POWER", "power", h.pow)
+			local nextW = Config.HenchWeapons[wi + 1]
+			local wb = button(card, {
+				Name = "UpWeapon",
+				Position = UDim2.fromOffset(340, 66),
+				Size = UDim2.fromOffset(158, 32),
+				TextSize = 12,
+				BackgroundColor3 = nextW and Color3.fromRGB(150, 110, 30) or Color3.fromRGB(60, 60, 64),
+				Text = nextW and string.format("%s  ¥%s", nextW.name, Config.FormatMoney(nextW.price))
+					or "BEST WEAPON",
+				ZIndex = 6,
+			})
+			wb.Activated:Connect(function()
+				if nextW then
+					henchAction(slot, "weapon", nextW.id)
 				end
 			end)
 		end
-		upButton(12, "HP", "hp", h.hp)
-		upButton(176, "POWER", "power", h.pow)
-		local nextW = Config.HenchWeapons[wi + 1]
-		local wb = button(card, {
-			Name = "UpWeapon",
-			Position = UDim2.fromOffset(340, 66),
-			Size = UDim2.fromOffset(158, 32),
-			TextSize = 12,
-			BackgroundColor3 = nextW and Color3.fromRGB(150, 110, 30) or Color3.fromRGB(60, 60, 64),
-			Text = nextW and string.format("%s  ¥%s", nextW.name, Config.FormatMoney(nextW.price)) or "BEST WEAPON",
-			ZIndex = 6,
-		})
-		wb.Activated:Connect(function()
-			if nextW then
-				henchAction(slot, "weapon", nextW.id)
-			end
-		end)
+		if owned == 0 then
+			textLabel(henchList, {
+				Name = "Empty",
+				Size = UDim2.new(1, 0, 0, 40),
+				Text = "No henchmen yet. Reach 兄貴分 and hire one from your boss (T).",
+				TextSize = 14,
+				ZIndex = 6,
+			})
+		end
 	end
-	if owned == 0 then
-		textLabel(henchList, {
-			Name = "Empty",
-			Size = UDim2.new(1, 0, 0, 40),
-			Text = "No henchmen yet. Reach 兄貴分 and hire one from your boss (T).",
-			TextSize = 14,
-			ZIndex = 6,
-		})
-	end
+	henchButton.Activated:Connect(function()
+		henchPanel.Visible = not henchPanel.Visible
+		if henchPanel.Visible then
+			renderHench()
+		end
+		playUI(SFX.ui, 0.4, 1)
+	end)
+	henchClose.Activated:Connect(function()
+		henchPanel.Visible = false
+	end)
+	player:GetAttributeChangedSignal("HenchData"):Connect(function()
+		if henchPanel.Visible then
+			renderHench()
+		end
+	end)
+	player:GetAttributeChangedSignal("Henchmen"):Connect(renderHench)
+	renderHench()
 end
-henchButton.Activated:Connect(function()
-	henchPanel.Visible = not henchPanel.Visible
-	if henchPanel.Visible then
-		renderHench()
-	end
-	playUI(SFX.ui, 0.4, 1)
-end)
-henchClose.Activated:Connect(function()
-	henchPanel.Visible = false
-end)
-player:GetAttributeChangedSignal("HenchData"):Connect(function()
-	if henchPanel.Visible then
-		renderHench()
-	end
-end)
-player:GetAttributeChangedSignal("Henchmen"):Connect(renderHench)
-renderHench()
-
 --------------------------------------------------------------------------------
 -- 依頼（左の小さなパネル＋行き先の目印）
 --------------------------------------------------------------------------------
-local jobPanel = new("Frame", {
-	Name = "JobPanel",
-	Size = UDim2.fromOffset(290, 62),
-	Position = UDim2.new(0, 12, 0.26, 166),
-	BackgroundColor3 = COLORS.panel,
-	BackgroundTransparency = 0.2,
-	Visible = false,
-}, gui)
-corner(jobPanel, 6)
-new("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 }, jobPanel)
-local jobTitle = textLabel(jobPanel, {
-	Position = UDim2.fromOffset(14, 4),
-	Size = UDim2.fromOffset(210, 22),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 15,
-	TextColor3 = COLORS.gold,
-	Text = "",
-})
-local jobTimer = textLabel(jobPanel, {
-	Position = UDim2.fromOffset(220, 4),
-	Size = UDim2.fromOffset(60, 22),
-	TextSize = 15,
-	TextXAlignment = Enum.TextXAlignment.Right,
-	Text = "",
-})
-local jobStep = textLabel(jobPanel, {
-	Name = "JobStep",
-	Position = UDim2.fromOffset(14, 26),
-	Size = UDim2.fromOffset(268, 32),
-	Font = Enum.Font.Gotham,
-	TextSize = 13,
-	TextWrapped = true,
-	TextYAlignment = Enum.TextYAlignment.Top,
-	TextColor3 = Color3.fromRGB(220, 220, 220),
-	Text = "",
-})
-
-local jobMarker = Instance.new("Attachment")
-jobMarker.Name = "JobMarker"
-jobMarker.Parent = workspace.Terrain
-local jobBB = Instance.new("BillboardGui")
-jobBB.Size = UDim2.fromOffset(110, 52)
-jobBB.AlwaysOnTop = true
-jobBB.LightInfluence = 0
-jobBB.Adornee = jobMarker
-jobBB.Enabled = false
-jobBB.Parent = jobMarker
-textLabel(jobBB, {
-	Size = UDim2.fromScale(1, 0.6),
-	Font = Enum.Font.Antique,
-	TextScaled = true,
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = COLORS.gold,
-	TextStrokeTransparency = 0.2,
-	Text = "仕事 ▼",
-})
-local jobDist = textLabel(jobBB, {
-	Position = UDim2.fromScale(0, 0.6),
-	Size = UDim2.fromScale(1, 0.4),
-	TextScaled = true,
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextStrokeTransparency = 0.2,
-	Text = "",
-})
-
-local function refreshJob()
-	local title = player:GetAttribute("JobTitle")
-	jobPanel.Visible = title ~= nil
-	jobTitle.Text = title or ""
-	jobStep.Text = player:GetAttribute("JobStep") or ""
-	local target = player:GetAttribute("JobTarget")
-	if typeof(target) == "Vector3" then
-		jobMarker.WorldPosition = target + Vector3.new(0, 7, 0)
-		jobBB.Enabled = true
-	else
-		jobBB.Enabled = false
-	end
-end
-player.AttributeChanged:Connect(function(name)
-	if string.sub(name, 1, 3) == "Job" then
-		refreshJob()
-	end
-end)
-refreshJob()
-
---------------------------------------------------------------------------------
--- 抗争ラウンドの番付（右上、イベントのバナーの下）
---------------------------------------------------------------------------------
-local turfPanel = new("Frame", {
-	Name = "TurfPanel",
-	Size = UDim2.fromOffset(250, 30),
-	Position = UDim2.new(1, -262, 0, 146),
-	BackgroundColor3 = COLORS.panel,
-	BackgroundTransparency = 0.3,
-}, gui)
-corner(turfPanel, 6)
-local turfHead = textLabel(turfPanel, {
-	Name = "TurfHead",
-	Position = UDim2.fromOffset(10, 4),
-	Size = UDim2.fromOffset(230, 22),
-	Font = Enum.Font.GothamBlack,
-	TextSize = 13,
-	TextColor3 = COLORS.gold,
-	Text = "",
-})
-local turfRows = {}
-for i = 1, 3 do
-	turfRows[i] = textLabel(turfPanel, {
-		Name = "TurfRow" .. i,
-		Position = UDim2.fromOffset(10, 6 + i * 22),
-		Size = UDim2.fromOffset(230, 20),
-		TextSize = 13,
-		Text = "",
+do
+	local jobPanel = new("Frame", {
+		Name = "JobPanel",
+		Size = UDim2.fromOffset(290, 62),
+		Position = UDim2.new(0, 12, 0.26, 166),
+		BackgroundColor3 = COLORS.panel,
+		BackgroundTransparency = 0.2,
 		Visible = false,
+	}, gui)
+	corner(jobPanel, 6)
+	new("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 }, jobPanel)
+	local jobTitle = textLabel(jobPanel, {
+		Position = UDim2.fromOffset(14, 4),
+		Size = UDim2.fromOffset(210, 22),
+		Font = Enum.Font.GothamBlack,
+		TextSize = 15,
+		TextColor3 = COLORS.gold,
+		Text = "",
 	})
-end
-local turfBoard = {}
-local function refreshTurfBoard()
-	local ok, rows = pcall(function()
-		return HttpService:JSONDecode(remotes:GetAttribute("TurfBoard") or "[]")
+	local jobTimer = textLabel(jobPanel, {
+		Position = UDim2.fromOffset(220, 4),
+		Size = UDim2.fromOffset(60, 22),
+		TextSize = 15,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+	})
+	local jobStep = textLabel(jobPanel, {
+		Name = "JobStep",
+		Position = UDim2.fromOffset(14, 26),
+		Size = UDim2.fromOffset(268, 32),
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextColor3 = Color3.fromRGB(220, 220, 220),
+		Text = "",
+	})
+
+	local jobMarker = Instance.new("Attachment")
+	jobMarker.Name = "JobMarker"
+	jobMarker.Parent = workspace.Terrain
+	local jobBB = Instance.new("BillboardGui")
+	jobBB.Size = UDim2.fromOffset(110, 52)
+	jobBB.AlwaysOnTop = true
+	jobBB.LightInfluence = 0
+	jobBB.Adornee = jobMarker
+	jobBB.Enabled = false
+	jobBB.Parent = jobMarker
+	textLabel(jobBB, {
+		Size = UDim2.fromScale(1, 0.6),
+		Font = Enum.Font.Antique,
+		TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextColor3 = COLORS.gold,
+		TextStrokeTransparency = 0.2,
+		Text = "仕事 ▼",
+	})
+	local jobDist = textLabel(jobBB, {
+		Position = UDim2.fromScale(0, 0.6),
+		Size = UDim2.fromScale(1, 0.4),
+		TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.2,
+		Text = "",
+	})
+
+	local function refreshJob()
+		local title = player:GetAttribute("JobTitle")
+		jobPanel.Visible = title ~= nil
+		jobTitle.Text = title or ""
+		jobStep.Text = player:GetAttribute("JobStep") or ""
+		local target = player:GetAttribute("JobTarget")
+		if typeof(target) == "Vector3" then
+			jobMarker.WorldPosition = target + Vector3.new(0, 7, 0)
+			jobBB.Enabled = true
+		else
+			jobBB.Enabled = false
+		end
+	end
+	player.AttributeChanged:Connect(function(name)
+		if string.sub(name, 1, 3) == "Job" then
+			refreshJob()
+		end
 	end)
-	turfBoard = (ok and type(rows) == "table") and rows or {}
-	local n = math.min(#turfBoard, 3)
+	refreshJob()
+	--------------------------------------------------------------------------------
+	-- 抗争ラウンドの番付（右上、イベントのバナーの下）
+	--------------------------------------------------------------------------------
+	local turfPanel = new("Frame", {
+		Name = "TurfPanel",
+		Size = UDim2.fromOffset(250, 30),
+		Position = UDim2.new(1, -262, 0, 146),
+		BackgroundColor3 = COLORS.panel,
+		BackgroundTransparency = 0.3,
+	}, gui)
+	corner(turfPanel, 6)
+	local turfHead = textLabel(turfPanel, {
+		Name = "TurfHead",
+		Position = UDim2.fromOffset(10, 4),
+		Size = UDim2.fromOffset(230, 22),
+		Font = Enum.Font.GothamBlack,
+		TextSize = 13,
+		TextColor3 = COLORS.gold,
+		Text = "",
+	})
+	local turfRows = {}
 	for i = 1, 3 do
-		local row = turfBoard[i]
-		local lbl = turfRows[i]
-		lbl.Visible = row ~= nil
-		if row then
-			lbl.Text = string.format("%d. %s  %s   %d pts · %d shops", i, row.kanji, row.name, row.pts, row.shops)
-			local c = row.c or { 255, 255, 255 }
-			lbl.TextColor3 = Color3.fromRGB(c[1], c[2], c[3])
-		end
+		turfRows[i] = textLabel(turfPanel, {
+			Name = "TurfRow" .. i,
+			Position = UDim2.fromOffset(10, 6 + i * 22),
+			Size = UDim2.fromOffset(230, 20),
+			TextSize = 13,
+			Text = "",
+			Visible = false,
+		})
 	end
-	turfPanel.Size = UDim2.fromOffset(250, 30 + n * 22)
+	local turfBoard = {}
+	local function refreshTurfBoard()
+		local ok, rows = pcall(function()
+			return HttpService:JSONDecode(remotes:GetAttribute("TurfBoard") or "[]")
+		end)
+		turfBoard = (ok and type(rows) == "table") and rows or {}
+		local n = math.min(#turfBoard, 3)
+		for i = 1, 3 do
+			local row = turfBoard[i]
+			local lbl = turfRows[i]
+			lbl.Visible = row ~= nil
+			if row then
+				lbl.Text = string.format("%d. %s  %s   %d pts · %d shops", i, row.kanji, row.name, row.pts, row.shops)
+				local c = row.c or { 255, 255, 255 }
+				lbl.TextColor3 = Color3.fromRGB(c[1], c[2], c[3])
+			end
+		end
+		turfPanel.Size = UDim2.fromOffset(250, 30 + n * 22)
+	end
+	remotes:GetAttributeChangedSignal("TurfBoard"):Connect(refreshTurfBoard)
+	refreshTurfBoard()
+
+	local lastJobTick = 0
+	RunService.Heartbeat:Connect(function()
+		local t = os.clock()
+		if t - lastJobTick < 0.2 then
+			return
+		end
+		lastJobTick = t
+		local now = workspace:GetServerTimeNow()
+		local ends = remotes:GetAttribute("TurfRoundEnd") or now
+		local left = math.max(0, math.floor(ends - now))
+		turfHead.Text = string.format("TURF ROUND 抗争  %d:%02d", left // 60, left % 60)
+		if jobPanel.Visible then
+			local jl = math.max(0, math.floor((player:GetAttribute("JobEndsAt") or now) - now))
+			jobTimer.Text = string.format("%d:%02d", jl // 60, jl % 60)
+			jobTimer.TextColor3 = jl <= 20 and COLORS.bad or COLORS.white
+		end
+		if jobBB.Enabled then
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") then
+				jobDist.Text = string.format("%dm", math.floor((root.Position - jobMarker.WorldPosition).Magnitude))
+			end
+		end
+	end)
 end
-remotes:GetAttributeChangedSignal("TurfBoard"):Connect(refreshTurfBoard)
-refreshTurfBoard()
-
-local lastJobTick = 0
-RunService.Heartbeat:Connect(function()
-	local t = os.clock()
-	if t - lastJobTick < 0.2 then
-		return
-	end
-	lastJobTick = t
-	local now = workspace:GetServerTimeNow()
-	local ends = remotes:GetAttribute("TurfRoundEnd") or now
-	local left = math.max(0, math.floor(ends - now))
-	turfHead.Text = string.format("TURF ROUND 抗争  %d:%02d", left // 60, left % 60)
-	if jobPanel.Visible then
-		local jl = math.max(0, math.floor((player:GetAttribute("JobEndsAt") or now) - now))
-		jobTimer.Text = string.format("%d:%02d", jl // 60, jl % 60)
-		jobTimer.TextColor3 = jl <= 20 and COLORS.bad or COLORS.white
-	end
-	if jobBB.Enabled then
-		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			jobDist.Text = string.format("%dm", math.floor((root.Position - jobMarker.WorldPosition).Magnitude))
-		end
-	end
-end)
-
 --------------------------------------------------------------------------------
 -- 走る（Shift / スマホは RUN ボタン / ゲームパッドは左スティック押し込み）
 -- 速さはサーバーが決める（金を担いでいる間は走れない）

@@ -176,6 +176,41 @@ if npc then
 else
 	print("no npc near (skipped)")
 end
+-- 画面に見えている文字か（親のフレームが閉じていたら見えない）
+local function shown(pat)
+	for _, d in ipairs(pg:GetDescendants()) do
+		if (d:IsA("TextLabel") or d:IsA("TextButton")) and string.find(d.Text, pat, 1, true) then
+			local v, x = true, d
+			while x and x ~= pg do
+				if (x:IsA("GuiObject") and not x.Visible) or (x:IsA("ScreenGui") and not x.Enabled) then v = false end
+				x = x.Parent
+			end
+			if v then return d end
+		end
+	end
+end
+-- 骨董屋：カウンターと店主のどちらでも同じ6品。話しかけた所から離れると閉じる
+local shopPrompts = {}
+for _, d in ipairs(workspace:GetDescendants()) do
+	if d:IsA("ProximityPrompt") and d.ActionText == "Browse" then table.insert(shopPrompts, d) end
+end
+chk(#shopPrompts == 2, "two shop prompts at the antique shop (" .. #shopPrompts .. ")")
+for i, pp in ipairs(shopPrompts) do
+	p1.Character:PivotTo(CFrame.new(pp.Parent.Position + Vector3.new(-3, 0, 0)))
+	__run(0.2)
+	pp.Triggered:Fire(p1)
+	__run(0.3)
+	chk(shown("リボルバー") ~= nil and shown("日本刀") ~= nil, "prompt " .. i .. " shows the full lineup (blades and guns)")
+	p1.Character:PivotTo(CFrame.new(pp.Parent.Position + Vector3.new(-25, 0, 0)))
+	__run(0.2)
+	chk(shown("日本刀") == nil, "shop closes when walking away")
+end
+talk.Triggered:Fire(p1)
+__run(0.5)
+chk(shown("LEAVE") ~= nil, "dialog open")
+p1.Character:PivotTo(p1.Character:GetPivot() * CFrame.new(0, 0, 30))
+__run(0.2)
+chk(shown("LEAVE") == nil, "dialog closes when walking away")
 -- R6 の体と新しい関節方式（AnimationConstraint）でも、パンチで腕が前に出る
 local function bareRig(r6)
 	local m = Instance.new("Model")
@@ -239,7 +274,7 @@ p1:SetAttribute("Money", (p1:GetAttribute("Money") or 0) + 60000)
 p1.Character:PivotTo(CFrame.new(84, 3, -110))
 __run(0.2)
 p1:SetAttribute("Rank", 5)
-local okR, msgR = Rm.Buy.OnServerInvoke(p1, "black", "Revolver")
+local okR, msgR = Rm.Buy.OnServerInvoke(p1, "antique", "Revolver")
 chk(okR, "bought revolver " .. tostring(msgR))
 __run(0.2)
 p1.Character:PivotTo(CFrame.new(0, 3, -160))

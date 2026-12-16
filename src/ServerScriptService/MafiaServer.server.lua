@@ -580,6 +580,19 @@ local function npcTarget(npc)
 	local function leashOK(p)
 		return npc.role == "Raider" or (p - npc.home).Magnitude < stats.leash
 	end
+	local guardFor = npc.model:GetAttribute("GuardFor")
+	if npc.forced and guardFor then
+		-- 見張りは自分の組（本人・兄弟分・その子分）には向かっていかない
+		local f = npc.forced
+		local fp = Players:GetPlayerFromCharacter(f)
+		local fid = f:GetAttribute("OwnerUserId")
+		if not fp and fid then
+			fp = Players:GetPlayerByUserId(fid)
+		end
+		if fp and friendOfUid(fp, guardFor) then
+			npc.forced = nil
+		end
+	end
 	if npc.forced then
 		local hum, r = charParts(npc.forced)
 		if
@@ -595,7 +608,6 @@ local function npcTarget(npc)
 		npc.forced = nil
 	end
 	local best, bestRoot, bestDist
-	local guardFor = npc.model:GetAttribute("GuardFor")
 	for _, p in ipairs(Players:GetPlayers()) do
 		if guardFor and friendOfUid(p, guardFor) then
 			continue
@@ -675,7 +687,8 @@ local function stepHenchman(npc)
 	if not target then
 		local bestDist
 		for model, other in pairs(npcs) do
-			if other.owner == nil and model:GetAttribute("Hostile") and other.hum.Health > 0 then
+			-- 親分から見て敵の NPC だけ（自分の組・兄弟分の店の見張りとは喧嘩しない）
+			if other.owner == nil and other.hum.Health > 0 and isHostile(owner, model) then
 				local d = (other.root.Position - pos).Magnitude
 				local nearOwner = not oroot or (other.root.Position - oroot.Position).Magnitude < 30
 				if d <= npc.stats.aggro and nearOwner and (not bestDist or d < bestDist) then
@@ -2299,9 +2312,9 @@ crackPrompt.Triggered:Connect(function(player)
 end)
 
 --------------------------------------------------------------------------------
--- 骨董屋 / 闇の武器商人
+-- 骨董屋（カウンターと店主、どちらに話しかけても同じ品ぞろえ）
 --------------------------------------------------------------------------------
-local shopPlaces = { antique = world.antique.promptPart.Position, black = world.merchantCF.Position }
+local shopPlaces = { antique = world.antique.promptPart.Position }
 
 local function ownsWeapon(player, weaponId)
 	local w = Config.Weapons[weaponId]
@@ -2386,11 +2399,11 @@ antiquePrompt.Triggered:Connect(function(player)
 	R.OpenShop:FireClient(player, catalogView(player, "antique"))
 end)
 task.spawn(function()
-	local merchant = spawnNPC("Merchant", world.merchantCF, { anchored = true, display = "闇の武器商人" })
+	local merchant = spawnNPC("Merchant", world.merchantCF, { anchored = true, display = "骨董屋の主人" })
 	if merchant then
-		local pp = makePrompt(merchant.root, Text.browse, "闇の武器商人", 0, Enum.KeyCode.E, 10)
+		local pp = makePrompt(merchant.root, Text.browse, "骨董屋", 0, Enum.KeyCode.E, 10)
 		pp.Triggered:Connect(function(player)
-			R.OpenShop:FireClient(player, catalogView(player, "black"))
+			R.OpenShop:FireClient(player, catalogView(player, "antique"))
 		end)
 	end
 end)

@@ -58,6 +58,25 @@ tp(a, th:GetPivot().Position + Vector3.new(5, -3, 0))
 local hp0 = th.Humanoid.Health
 for i = 1, 40 do __run(0.5) a.Character.Humanoid.Health = 100 if th.Humanoid.Health <= 0 then break end end
 check(th.Humanoid.Health < hp0, "kobun hurts thug (" .. hp0 .. "->" .. th.Humanoid.Health .. ")")
+-- 自分の店の見張りとは喧嘩しない（Alice が焼き鳥を取って、見張りのそばに立つ）
+local yk
+for _, c in ipairs(prompts("Claim turf")) do
+	if c:GetAttribute("OwnerUserId") == nil and (not yk or (c.Parent.Position - Vector3.new(12, 0, -161)).Magnitude < (yk.Parent.Position - Vector3.new(12, 0, -161)).Magnitude) then yk = c end
+end
+yk.Triggered:Fire(a)
+__run(6)
+local mine
+for _, m in ipairs(workspace.NPCs:GetChildren()) do
+	if m:GetAttribute("GuardFor") == a.UserId and m.Humanoid.Health > 0 then mine = m end
+end
+check(mine ~= nil, "Alice's shop has a guard")
+if mine then
+	tp(a, mine:GetPivot().Position + Vector3.new(3, -3, 0))
+
+	local gh = mine.Humanoid.Health
+	for i = 1, 16 do __run(0.5) a.Character.Humanoid.Health = 100 end
+	check(mine.Humanoid.Health == gh, "kobun leaves its own guard alone (" .. gh .. "->" .. mine.Humanoid.Health .. ")")
+end
 -- pvp: Bob can hit Alice's kobun in the street, Alice's kobun defends
 __equip(b, "Fists")
 tp(a, Vector3.new(0, 0, -76)); __run(6) -- 屋台のチンピラが届かない所

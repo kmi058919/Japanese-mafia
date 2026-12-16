@@ -10,3 +10,23 @@ for h in h_game h_ally h_hench h_events h_save h_turf h_client; do
   echo "$h: FAIL-lines=$fails  $summary"
   echo "$out" | grep -E "FAIL|\[ERROR\]|stacktrace" | head -5
 done
+# Luau は1つの関数（スクリプトの一番外側も）で使えるローカル変数が200個まで。
+# 超えるとスクリプトが丸ごと読み込まれないので、各スクリプトにあと15個入る余裕があるか確かめる
+COMPILE=${LUAU_COMPILE:-$(dirname "${LUAU:-luau}")/luau-compile}
+for f in "$PROJ"/src/*/*.lua; do
+  tmp=$(mktemp)
+  python3 - "$f" "$tmp" <<'PY'
+import sys
+src = open(sys.argv[1]).read()
+n = 15
+extra = "\n".join("local __room%d = math.random()" % i for i in range(n))
+use = "print(" + ",".join("__room%d" % i for i in range(n)) + ")"
+lines = src.rstrip().split("\n")
+# モジュールは最後の return の前に入れる
+cut = len(lines) - 1 if lines[-1].startswith("return") else len(lines)
+out = lines[:cut] + [extra, use] + lines[cut:]
+open(sys.argv[2], "w").write("\n".join(out) + "\n")
+PY
+  if "$COMPILE" "$tmp" >/dev/null 2>&1; then echo "locals ok: $(basename "$f")"; else echo "FAIL locals: $(basename "$f") has under 15 spare top-level locals"; fi
+  rm -f "$tmp"
+done

@@ -4,6 +4,7 @@ Roblox Studio なしでスクリプトを確かめるための道具です。遊
 
 - `sim/` … ニセRoblox（mock.luau）と、遊びの流れを自動で試すテスト
   - 実行: `LUAU=/path/to/luau ./sim/run_all.sh /path/to/japanese-mafia`
+  - 最後に、各スクリプトの一番外側にローカル変数があと15個入るかも確かめます（Luau は200個まで。超えるとスクリプトが丸ごと動かない）。`luau-compile` が `luau` と同じフォルダにあること（別の場所なら `LUAU_COMPILE` で指定）
   - `bundle.py` がスクリプトとモックを1ファイルにまとめ、`luau` で実行します
   - `apidata.luau` は Roblox の API-Dump から `gen_api.py` で作った型チェック用データ
   - `h_pose.luau` … 素手・刀などの各動きのコマで関節の角度を書き出す（姿勢の確認用）

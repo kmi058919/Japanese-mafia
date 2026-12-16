@@ -274,11 +274,11 @@ Config.Items = {
 	},
 }
 Config.Catalogs = {
-	antique = { title = "Antique Shop", kanji = "骨董屋", items = { "Bokuto", "Katana" } },
-	black = {
-		title = "Black Market Dealer",
-		kanji = "闇の武器商人",
-		items = { "Pistol", "Ammo10", "Revolver", "RevAmmo6" },
+	-- 骨董屋：表の品（刀）と、店主が奥から出す裏の品（銃と弾）。カウンターでも店主でも同じ品ぞろえ
+	antique = {
+		title = "Antique Shop",
+		kanji = "骨董屋",
+		items = { "Bokuto", "Katana", "Pistol", "Ammo10", "Revolver", "RevAmmo6" },
 	},
 }
 
@@ -427,7 +427,7 @@ Config.Events = {
 	BlackSale = {
 		kanji = "闇市",
 		title = "BLACK MARKET SALE",
-		desc = "Ammo is half price at the dealer.",
+		desc = "Ammo is half price at the antique shop.",
 		time = 120,
 		mult = 0.5,
 	},
@@ -515,7 +515,7 @@ Config.Text = {
 	ammoLost = "You lost your ammo.",
 	safeEmpty = "The safe is empty. Come back in %ds.",
 	noShootHere = "You can't shoot here.",
-	outOfAmmo = "Out of ammo. The black market dealer in the alley sells more.",
+	outOfAmmo = "Out of ammo. The antique shop in the alley sells more.",
 	comingSoon = "Not in this prototype yet.",
 	noPlot = "All offices are taken. You're a guest for now.",
 	safeZone = "SAFE ZONE",
