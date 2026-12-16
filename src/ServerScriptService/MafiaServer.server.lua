@@ -110,6 +110,14 @@ local function allyOf(player: Player?): Player?
 	end
 	return Players:GetPlayerByUserId(id)
 end
+-- player はこの UserId の組の人か（本人か兄弟分）
+local function friendOfUid(player: Player, uid: number): boolean
+	if player.UserId == uid then
+		return true
+	end
+	local a = allyOf(player)
+	return a ~= nil and a.UserId == uid
+end
 local function charParts(model)
 	if not model then
 		return nil, nil
@@ -376,6 +384,10 @@ local function spawnNPC(role, cf, opts)
 		model:SetAttribute("Hostile", opts.hostile ~= false)
 		npcs[model] = npc
 	end
+	if opts.guardFor then
+		-- 縄張りの店の見張り：この組（と兄弟分）には手を出さない
+		model:SetAttribute("GuardFor", opts.guardFor)
+	end
 
 	hum.Died:Connect(function()
 		npcs[model] = nil
@@ -413,6 +425,10 @@ local function isHostile(player, model)
 	end
 	local other = Players:GetPlayerFromCharacter(model)
 	if CollectionService:HasTag(model, "MafiaNPC") then
+		local guardFor = model:GetAttribute("GuardFor")
+		if guardFor and friendOfUid(player, guardFor) then
+			return false -- 自分の組（兄弟分）の店の見張り
+		end
 		local ownerId = model:GetAttribute("OwnerUserId")
 		if not ownerId then
 			return model:GetAttribute("Hostile") == true
@@ -579,7 +595,11 @@ local function npcTarget(npc)
 		npc.forced = nil
 	end
 	local best, bestRoot, bestDist
+	local guardFor = npc.model:GetAttribute("GuardFor")
 	for _, p in ipairs(Players:GetPlayers()) do
+		if guardFor and friendOfUid(p, guardFor) then
+			continue
+		end
 		local hum, r = charParts(p.Character)
 		if hum and r and hum.Health > 0 and not Config.IsSafeZone(r.Position) and leashOK(r.Position) then
 			local d = (r.Position - pos).Magnitude
@@ -603,7 +623,7 @@ local function npcAttack(npc, target, targetRoot)
 	end
 	-- 攻撃の予兆（クライアントが頭の上を赤く光らせて、溜めの構えを見せる → 受け流しのタイミングがわかる）
 	-- 振りの形（1〜3）は毎回変える。動きは各画面が AttackAt を見て付ける
-	npc.model:SetAttribute("SwingN", math.random(1, 3))
+	npc.model:SetAttribute("SwingN", math.random(1, 4)) -- 左右のパンチ（蹴りは使わない）
 	npc.model:SetAttribute("AttackAt", serverNow() + 0.3)
 	-- 少し溜めてから当たる（この間に殴られてよろけると不発）
 	task.delay(0.3, function()
@@ -776,20 +796,14 @@ local function newSlots(count, role, cfs, display, respawn, stats)
 		respawnAt = {},
 		pending = {},
 		active = true,
+		gen = 0, -- 消すたびに増える（消す前に出かかっていた NPC を捨てる）
+		guardFor = nil, -- 見張る店の持ち主（UserId）
 	}
-end
-local function slotsAlive(g)
-	local n = 0
-	for _, npc in pairs(g.npcs) do
-		if npc.hum.Health > 0 then
-			n += 1
-		end
-	end
-	return n
 end
 -- いるNPCを消して、出てこないようにする
 local function clearSlots(g)
 	g.active = false
+	g.gen += 1
 	for i, npc in pairs(g.npcs) do
 		removeNPC(npc)
 		g.npcs[i] = nil
@@ -803,11 +817,13 @@ local function tickSlots(g)
 	for i = 1, g.count do
 		if not g.npcs[i] and not g.pending[i] and t >= (g.respawnAt[i] or 0) then
 			g.pending[i] = true
+			local gen = g.gen
 			task.spawn(function()
 				local cf = g.cfs[(i - 1) % #g.cfs + 1]
 				local npc = spawnNPC(g.role, cf, {
 					display = g.display,
 					stats = g.stats,
+					guardFor = g.guardFor,
 					onDied = function()
 						g.npcs[i] = nil
 						g.respawnAt[i] = os.clock() + g.respawn
@@ -816,7 +832,7 @@ local function tickSlots(g)
 				g.pending[i] = nil
 				if not npc then
 					g.respawnAt[i] = os.clock() + 5
-				elseif not g.active then
+				elseif not g.active or g.gen ~= gen then
 					removeNPC(npc)
 				else
 					g.npcs[i] = npc
@@ -1826,17 +1842,18 @@ local function setShopOwner(s, player)
 	end
 	s.collectPrompt:SetAttribute("OwnerUserId", player and player.UserId or 0)
 	s.collectPrompt.ObjectText = "¥0"
-	-- 持ち主がいなくなったらチンピラが戻ってくる
-	-- （地元の店は、その事務所に誰かが入っている時だけ）
-	local home = homePlotOf(s)
-	s.thugs.active = player == nil and (home == nil or home.owner ~= nil)
-	if home and not home.owner then
-		clearSlots(s.thugs)
-	elseif not player then
+	-- チンピラは縄張りにした組の見張り。持ち主が変わったら入れ替わり、空いた店には誰もいない
+	clearSlots(s.thugs)
+	if player and plot and s.thugs.count > 0 then
+		s.thugs.guardFor = player.UserId
+		s.thugs.display = plot.family.kanji .. " チンピラ"
+		s.thugs.active = true
 		local t = os.clock()
 		for i = 1, s.thugs.count do
-			s.thugs.respawnAt[i] = t + 8
+			s.thugs.respawnAt[i] = t + Config.THUG_ARRIVE
 		end
+	else
+		s.thugs.guardFor = nil
 	end
 	refreshClaim(s)
 	refreshShopLabel(s)
@@ -2023,7 +2040,6 @@ local function holdShopsOf(player)
 			s.flag = nil -- 旗は残しておく
 			setShopOwner(s, nil)
 			s.flag = flag
-			s.thugs.active = false
 			s.custody = {
 				userId = player.UserId,
 				name = player.DisplayName,
@@ -2058,11 +2074,7 @@ local function refreshHomeShops(plot)
 			if s.owner and s.owner ~= plot.owner then
 				setShopOwner(s, nil)
 			elseif not s.owner then
-				-- 事務所に人が入ればチンピラが出てくる・空けば消える
 				setShopOwner(s, nil)
-				for i = 1, s.thugs.count do
-					s.thugs.respawnAt[i] = os.clock() + 1
-				end
 			else
 				refreshClaim(s)
 				refreshShopLabel(s)
@@ -2081,15 +2093,7 @@ for _, spot in ipairs(world.shops) do
 		accrued = 0,
 		protectUntil = 0,
 		lockFor = {},
-		thugs = newSlots(
-			def.thugs,
-			"Thug",
-			spot.thugCFs,
-			"チンピラ",
-			Config.THUG_RESPAWN,
-			-- 地元の屋台のチンピラは、屋台に近づいた時だけ向かってくる（事務所の入口で絡まれないように）
-			spot.home and Config.NPC.HomeThug or nil
-		),
+		thugs = newSlots(def.thugs, "Thug", spot.thugCFs, "チンピラ", Config.THUG_RESPAWN, Config.NPC.ShopGuard),
 	}
 	local bb = billboard(spot.labelPart, 7, 220, 92)
 	bbLabel(bb, 0, 0.36, def.kanji, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
@@ -2121,10 +2125,6 @@ for _, spot in ipairs(world.shops) do
 			declareWar(s, player)
 			return
 		end
-		if slotsAlive(s.thugs) > 0 then
-			toast(player, Text.thugsFirst, "bad")
-			return
-		end
 		if getRank(player) < def.minRank then
 			local need = Config.Ranks[def.minRank]
 			toast(player, Text.rankTooLow:format(need.kanji .. " (" .. need.id .. ")"), "bad")
@@ -2152,9 +2152,7 @@ for _, spot in ipairs(world.shops) do
 	end)
 
 	table.insert(shops, s)
-	if s.home then
-		s.thugs.active = false -- 事務所に誰か入るまでは閉まっている
-	end
+	s.thugs.active = false -- 空いている店にはチンピラはいない（縄張りにした組の見張りだけ）
 	refreshClaim(s)
 	refreshShopLabel(s)
 end
@@ -3616,9 +3614,9 @@ task.spawn(function()
 					if now >= s.custody.untilAt then
 						setShopOwner(s, nil)
 					end
-				else
-					tickSlots(s.thugs)
 				end
+				-- 見張りのチンピラ（縄張りになっている店だけ active）
+				tickSlots(s.thugs)
 				if not s.war then
 					refreshShopLabel(s)
 				end

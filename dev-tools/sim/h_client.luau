@@ -136,6 +136,20 @@ __run(0.1)
 local ls = joint("LeftShoulder")
 chk(ls ~= nil and ls.Transform ~= ID, "jab moves the left arm")
 chk(p1.Character:GetAttribute("SwingAt") ~= nil, "server marks swing")
+-- 連打：左 → 右 → 左 → 右（当たる瞬間に、殴る側の腕がまっすぐ前に出ている）
+local function fwd(name)
+	return joint(name).Transform:VectorToWorldSpace(Vector3.new(0, -1, 0)).Z
+end
+local seq = {}
+for i = 1, 4 do
+	if i > 1 then
+		__run(0.3)
+		sig(t2, "Activated"):Fire()
+	end
+	__run(0.12)
+	table.insert(seq, fwd("LeftShoulder") < fwd("RightShoulder") and "L" or "R")
+end
+chk(table.concat(seq) == "LRLR", "mashing alternates left and right " .. table.concat(seq))
 __run(8)
 chk(ls.Transform == ID, "arm returns to animation after combat")
 -- heavy hit knocks down and gets up
@@ -161,6 +175,64 @@ if npc then
 	chk(nj.Transform ~= ID, "npc winds up")
 else
 	print("no npc near (skipped)")
+end
+-- R6 の体と新しい関節方式（AnimationConstraint）でも、パンチで腕が前に出る
+local function bareRig(r6)
+	local m = Instance.new("Model")
+	m.Name = r6 and "R6Test" or "ACTest"
+	local hrp = Instance.new("Part")
+	hrp.Name = "HumanoidRootPart"
+	hrp.Size = Vector3.new(2, 2, 1)
+	hrp.CFrame = p1.Character.HumanoidRootPart.CFrame * CFrame.new(4, 0, 0)
+	hrp.Parent = m
+	local torso = Instance.new("Part")
+	torso.Name = r6 and "Torso" or "UpperTorso"
+	torso.Parent = m
+	Instance.new("Humanoid").Parent = m
+	local joints = {}
+	local function j(name, c0)
+		local k
+		if r6 then
+			k = Instance.new("Motor6D")
+			k.C0 = c0
+			k.C1 = c0
+		else
+			k = Instance.new("AnimationConstraint")
+			local a0 = Instance.new("Attachment")
+			a0.CFrame = c0
+			a0.Parent = torso
+			k.Attachment0 = a0
+		end
+		k.Name = name
+		k.Transform = CFrame.new() -- (mock has no default)
+		k.Parent = torso
+		joints[name] = k
+	end
+	if r6 then
+		j("Right Shoulder", CFrame.new(1, 0.5, 0) * CFrame.Angles(0, math.pi / 2, 0))
+		j("Left Shoulder", CFrame.new(-1, 0.5, 0) * CFrame.Angles(0, -math.pi / 2, 0))
+		j("RootJoint", CFrame.Angles(-math.pi / 2, 0, math.pi))
+	else
+		j("RightShoulder", CFrame.new(1, 0.5, 0))
+		j("LeftShoulder", CFrame.new(-1, 0.5, 0))
+		j("Waist", CFrame.new(0, -0.5, 0))
+	end
+	m.Parent = workspace
+	game:GetService("CollectionService"):AddTag(m, "MafiaNPC")
+	return m, joints
+end
+for _, r6 in ipairs({ true, false }) do
+	local m, js = bareRig(r6)
+	__run(0.1)
+	m:SetAttribute("SwingN", 1) -- 左ジャブ
+	m:SetAttribute("AttackAt", workspace:GetServerTimeNow() + 0.3)
+	__run(0.32)
+	local ls = js[r6 and "Left Shoulder" or "LeftShoulder"]
+	local rot = r6 and ls.C0.Rotation or ls.Attachment0.CFrame.Rotation
+	-- 胴から見た腕の向き（下向きの腕が、前 = -Z へ出ているか）
+	local hand = (rot * ls.Transform * rot:Inverse()):VectorToWorldSpace(Vector3.new(0, -1, 0))
+	chk(hand.Z < -0.6, (r6 and "R6" or "AnimationConstraint") .. " jab throws the left arm forward " .. tostring(hand))
+	m:Destroy()
 end
 -- gun: aim, recoil, shoulder view
 p1:SetAttribute("Money", (p1:GetAttribute("Money") or 0) + 60000)

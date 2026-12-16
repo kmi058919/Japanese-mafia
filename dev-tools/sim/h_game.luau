@@ -60,9 +60,18 @@ local p1 = __addPlayer("Alice")
 __run(3)
 check(p1.Character ~= nil, "character spawned")
 check(p1:GetAttribute("FamilyKanji") == "桜井組", "got family 桜井組")
-local thugs = npcs("チンピラ")
-check(#thugs == 9, "9 thugs: 7 central + 2 at Alice's home stalls (" .. #thugs .. ")")
-check(#npcs(nil) >= 9 + 3 + 1 + 1, "guards, merchant, mentor present (" .. #npcs(nil) .. ")")
+local function guardsOf(p)
+	local out = {}
+	for _, m in ipairs(npcs(nil)) do if m:GetAttribute("GuardFor") == p.UserId then table.insert(out, m) end end
+	return out
+end
+local function thugCount()
+	local n = 0
+	for _, m in ipairs(npcs(nil)) do if m.Name == "Thug" then n += 1 end end
+	return n
+end
+check(thugCount() == 0, "no thugs at shops nobody has taken (" .. thugCount() .. ")")
+check(#npcs(nil) >= 3 + 1 + 1, "guards, merchant, mentor present (" .. #npcs(nil) .. ")")
 
 print("== take ramen stall")
 __equip(p1, "Fists")
@@ -72,14 +81,6 @@ local mine = 0
 for _, c in ipairs(claims) do if c:GetAttribute("OwnerUserId") == p1.UserId then mine += 1 end end
 check(mine == 2, "home claim prompts shown only to the office owner (" .. mine .. ")")
 local ramenClaim = nearest(claims, Vector3.new(-10.8, 0, -46))
-local thug = nearest(thugs, Vector3.new(-10.8, 0, -46))
-local m0 = p1:GetAttribute("Money")
-ramenClaim.Triggered:Fire(p1)
-__run(0.1)
-check(p1:GetAttribute("TurfClaimed") == 0, "cannot claim while thug alive")
-check(kill(p1, thug, "Fists"), "killed ramen thug with fists")
-__run(0.5)
-check(p1:GetAttribute("Money") == m0 + 150, "thug reward +150 (" .. p1:GetAttribute("Money") - m0 .. ")")
 ramenClaim.Triggered:Fire(p1)
 __run(0.1)
 check(p1:GetAttribute("TurfClaimed") == 1, "claimed ramen stall")
@@ -95,15 +96,12 @@ collect.Triggered:Fire(p1)
 check(p1:GetAttribute("Money") - m1 >= 480, "collected ~500 after a minute (" .. p1:GetAttribute("Money") - m1 .. ")")
 
 print("== yakitori")
-local yk = nearest(npcs("チンピラ"), Vector3.new(-10.8, 0, -26))
-check(kill(p1, yk, "Fists"), "killed yakisoba thug")
 nearest(prompts("Claim turf"), Vector3.new(-10.8, 0, -26)).Triggered:Fire(p1)
 __run(0.1)
 check(p1:GetAttribute("TurfClaimed") == 2, "claimed 2 shops")
+__run(6)
+check(#guardsOf(p1) == 0, "home stalls get no thugs")
 local izClaim = nearest(prompts("Claim turf"), Vector3.new(13, 0, -140))
-for _, t in ipairs(npcs("チンピラ")) do
-	if (t:GetPivot().Position - Vector3.new(9, 0, -140)).Magnitude < 16 then kill(p1, t, "Fists") end
-end
 izClaim.Triggered:Fire(p1)
 __run(0.1)
 check(p1:GetAttribute("TurfClaimed") == 2, "izakaya blocked at rank 1")
@@ -126,13 +124,23 @@ check(p1:GetAttribute("Rank") == 2, "rank 2")
 check(workspace.Map:FindFirstChild("HQ_1") and workspace.Map.HQ_1:FindFirstChild("UpperFloors") ~= nil, "HQ rebuilt as zakkyo building")
 check(#prompts("Talk") >= 1, "new mentor appeared")
 __equip(p1, "Fists")
-for _, t in ipairs(npcs("チンピラ")) do
-	if (t:GetPivot().Position - Vector3.new(9, 0, -140)).Magnitude < 16 then kill(p1, t, "Fists") end
-end
-for _, t in ipairs(npcs("チンピラ")) do print("  thug at", t:GetPivot().Position, t.Humanoid.Health, t:GetAttribute("Hostile")) end print("  tool", p1.Character:FindFirstChildOfClass("Tool"), p1.Character.HumanoidRootPart.Position)
 izClaim.Triggered:Fire(p1)
 __run(0.1)
 check(p1:GetAttribute("TurfClaimed") == 3, "izakaya claimable at Aniki")
+__run(5)
+local myGuards = guardsOf(p1)
+check(#myGuards == 2, "2 thugs now guard p1's izakaya (" .. #myGuards .. ")")
+check(myGuards[1] and myGuards[1].Humanoid.DisplayName == "桜井組 チンピラ", "guards wear the family name")
+if myGuards[1] then
+	local g = myGuards[1]
+	local gh = g.Humanoid.Health
+	tp(p1, g:GetPivot().Position + Vector3.new(2.5, -3, 0))
+	p1.Character.Humanoid.Health = 100
+	Rm.Attack.OnServerEvent:Fire(p1, "Fists", g)
+	__run(3)
+	check(g.Humanoid.Health == gh, "owner cannot hit own guard")
+	check(p1.Character.Humanoid.Health == 100, "guards leave their owner alone")
+end
 
 print("== shopping")
 tp(p1, Vector3.new(84, 0, -110))
@@ -218,8 +226,14 @@ check(p1:GetAttribute("RMag") == 6, "revolver loaded")
 local okRA = Rm.Buy.OnServerInvoke(p1, "black", "RevAmmo6")
 check(okRA and p1:GetAttribute("RAmmo") == 6, "revolver ammo")
 __equip(p1, "Revolver")
-local th = nearest(npcs("チンピラ"), Vector3.new(50, 0, -113))
-print("  alley thug", th and th:GetPivot().Position)
+local function rivalGuards()
+	local out = {}
+	for _, m in ipairs(npcs(nil)) do if m.Name == "Guard" then table.insert(out, m) end end
+	return out
+end
+for i = 1, 70 do if #rivalGuards() >= 2 then break end __run(1) end
+local th = rivalGuards()[1]
+print("  rival guard", th and th:GetPivot().Position)
 tp(p1, th:GetPivot().Position + Vector3.new(-25, -3, 0))
 local thh = th.Humanoid.Health
 Rm.Shoot.OnServerEvent:Fire(p1, "Revolver", th, th:GetPivot().Position)
@@ -231,7 +245,7 @@ __run(2.5)
 check(p1:GetAttribute("RMag") == 6 and p1:GetAttribute("RAmmo") == 5, "revolver reload")
 __equip(p1, "Katana")
 -- parry an NPC blow
-local th2 = nearest(npcs("チンピラ"), Vector3.new(10.8, 0, -30))
+local th2 = rivalGuards()[2] or rivalGuards()[1]
 if th2 then
 	tp(p1, th2:GetPivot().Position + Vector3.new(2.5, -3, 0))
 	local hpBefore = p1.Character.Humanoid.Health
@@ -245,9 +259,9 @@ if th2 then
 		p1.Character.Humanoid.Health = 100
 	end
 	conn:Disconnect()
-	check(parried, "parried a thug blow")
-	check((th2:GetAttribute("StaggerUntil") or 0) > workspace:GetServerTimeNow(), "thug staggered by parry")
-	check(kill(p1, th2, "Katana"), "katana kills thug")
+	check(parried, "parried a guard blow")
+	check((th2:GetAttribute("StaggerUntil") or 0) > workspace:GetServerTimeNow(), "guard staggered by parry")
+	check(kill(p1, th2, "Katana"), "katana kills guard")
 else
 	print("  (ramen thug not present, skipping parry)")
 end
@@ -312,6 +326,14 @@ __run(1)
 Rm.Attack.OnServerEvent:Fire(p2, "Fists", p1.Character)
 __run(0.3)
 check(p1.Character.Humanoid.Health >= hpSafe, "no pvp in safe zone")
+-- （途中の「殴り込み」イベントで居酒屋を取られていたら取り直す）
+if #prompts("Declare war") == 0 then
+	print("  izakaya was lost to a shop raid; retaking")
+	tp(p1, Vector3.new(13, 0, -140))
+	nearest(prompts("Claim turf"), Vector3.new(13, 0, -140)).Triggered:Fire(p1)
+	tp(p1, Vector3.new(0, 0, 40))
+	__run(6)
+end
 -- 激戦区の店（居酒屋）は宣戦布告が要る。地元の店には出ない
 local wars = prompts("Declare war")
 check(#wars == 1, "only p1's central shop shows Declare war (" .. #wars .. ")")
@@ -320,6 +342,20 @@ for _, c in ipairs(prompts("Claim turf")) do
 	if c:GetAttribute("OwnerUserId") == p2.UserId and (c.Parent.Position - Vector3.new(-10.8, 0, -36)).Magnitude < 15 then homeHidden = false end
 end
 check(homeHidden, "p1 home stalls are not claimable by p2")
+-- p1 の居酒屋の見張りは、よその組の p2 に向かってくる。倒せばお金
+local pg = guardsOf(p1)[1]
+check(pg ~= nil, "p1's guard is at the izakaya")
+if pg then
+	local hp2 = p2.Character.Humanoid.Health
+	tp(p2, pg:GetPivot().Position + Vector3.new(2.5, -3, 0))
+	__run(3)
+	check(p2.Character.Humanoid.Health < hp2, "guard attacks the rival family")
+	local mb = p2:GetAttribute("Money")
+	check(kill(p2, pg, "Fists"), "p2 beats p1's guard")
+	__run(0.3)
+	check(p2:GetAttribute("Money") - mb >= 150, "guard reward (" .. p2:GetAttribute("Money") - mb .. ")")
+	tp(p2, Vector3.new(0, 0, 40))
+end
 wars[1].Triggered:Fire(p2)
 __run(0.1)
 check(p2:GetAttribute("TurfClaimed") == 0, "rank-1 p2 cannot declare war on izakaya")
@@ -330,7 +366,7 @@ __run(2)
 check(workspace.Map:FindFirstChild("HQ_1") == nil, "p1 HQ removed")
 check(#prompts("Declare war") == 0, "p1 izakaya held in custody, no war prompt (" .. #prompts("Declare war") .. ")")
 __run(30)
-check(#npcs("チンピラ") >= 3, "thugs returned to freed shops (" .. #npcs("チンピラ") .. ")")
+check(thugCount() == 0, "guards leave with their family; free shops stay empty (" .. thugCount() .. ")")
 
 print("== summary")
 print("fails", fails, "errors", #__errors, "warnings", #__warnings)

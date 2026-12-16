@@ -2596,8 +2596,14 @@ local JOINT_NAMES = {
 }
 local IS_JOINT = {}
 for _, n in ipairs(JOINT_NAMES) do
-	IS_JOINT[n] = true
+	IS_JOINT[n] = n
 end
+-- R6 のアバター（関節の名前が違う。ひじ・ひざ・腰はない）
+IS_JOINT["Right Shoulder"] = "RightShoulder"
+IS_JOINT["Left Shoulder"] = "LeftShoulder"
+IS_JOINT["Right Hip"] = "RightHip"
+IS_JOINT["Left Hip"] = "LeftHip"
+IS_JOINT["RootJoint"] = "Root"
 
 -- 両手持ち：右腕から左腕を作る（左手が右手のそばに来るように）
 local function twoHand(p: Pose): Pose
@@ -2643,112 +2649,147 @@ local FIST_STANCE: Pose = {
 	RightHip = { -0.15, 0.1, 0 },
 	RightKnee = { -0.3, 0, 0 },
 }
+-- 左右を入れ替えた動き（右の動きから左の動きを作る）
+local function mirrorFrames(frames: { Pose }): { Pose }
+	local out = {}
+	for i, f in ipairs(frames) do
+		local m: Pose = {}
+		for n, a in pairs(f) do
+			local mn = n
+			if n:sub(1, 5) == "Right" then
+				mn = "Left" .. n:sub(6)
+			elseif n:sub(1, 4) == "Left" then
+				mn = "Right" .. n:sub(5)
+			end
+			m[mn] = { a[1], -a[2], -a[3], a[4] or 0, a[5] or 0 }
+		end
+		out[i] = m
+	end
+	return out
+end
+local function copyFrames(frames: { Pose }): { Pose }
+	local out = {}
+	for i, f in ipairs(frames) do
+		local c: Pose = {}
+		for n, a in pairs(f) do
+			c[n] = { a[1], a[2], a[3], a[4] or 0, a[5] or 0 }
+		end
+		out[i] = c
+	end
+	return out
+end
+-- 左ジャブ（腰を右にひねって左肩を前へ、前足で踏み込む）
+local JAB_L: { Pose } = {
+	{
+		LeftShoulder = { 0.85, 0, 0.4 },
+		LeftElbow = { 2.25, 0, 0 },
+		Waist = { 0.03, -0.05, 0 },
+		Root = { 0, 0.05, 0, -0.15 },
+		Neck = { 0.05, 0.05, 0 },
+		RightKnee = { -0.45, 0, 0 },
+	},
+	{
+		LeftShoulder = { 1.62, 0, 0.15 },
+		LeftElbow = { 0.05, 0, 0 },
+		Waist = { -0.08, -0.5, 0 },
+		Root = { -0.12, -0.3, 0, -0.18, -0.55 },
+		Neck = { 0.08, 0.75, 0 },
+		LeftHip = { 0.5, 0.3, 0 },
+		LeftKnee = { -0.35, 0, 0 },
+		RightHip = { -0.4, 0.3, 0 },
+		RightKnee = { -0.1, 0, 0 },
+	},
+	{
+		LeftShoulder = { 1.4, 0, 0.25 },
+		LeftElbow = { 0.6, 0, 0 },
+		Waist = { -0.05, -0.35, 0 },
+		Root = { -0.08, -0.2, 0, -0.15, -0.35 },
+		Neck = { 0.05, 0.55, 0 },
+	},
+}
+-- 大振りの右フック（後ろに溜めて、腰から回して振り抜く）
+local HOOK_R: { Pose } = {
+	{
+		RightShoulder = { 0.85, 0, 0.55 },
+		RightElbow = { 1.6, 0, 0 },
+		Waist = { 0.03, -0.6, 0 },
+		Root = { 0.02, -0.35, 0, -0.2 },
+		Neck = { 0.05, 0.95, 0 },
+		RightHip = { 0.15, 0.35, 0 },
+		RightKnee = { -0.55, 0, 0 },
+		LeftHip = { 0.2, 0.35, 0 },
+	},
+	{
+		RightShoulder = { 1.65, 0, -0.1 },
+		RightElbow = { 1.2, 0, 0 },
+		LeftShoulder = { 0.85, 0, 0.55 },
+		LeftElbow = { 2.15, 0, 0 },
+		Waist = { -0.15, 0.6, 0 },
+		Root = { -0.15, 0.45, 0, -0.2, -0.6 },
+		Neck = { 0.1, -0.9, 0 },
+		RightHip = { -0.45, -0.45, 0 },
+		RightKnee = { -0.1, 0, 0 },
+		LeftHip = { 0.5, -0.45, 0 },
+		LeftKnee = { -0.45, 0, 0 },
+	},
+	{
+		RightShoulder = { 1.3, 0, -0.7 },
+		RightElbow = { 1.3, 0, 0 },
+		LeftShoulder = { 0.85, 0, 0.55 },
+		LeftElbow = { 2.15, 0, 0 },
+		Waist = { -0.1, 0.8, 0 },
+		Root = { -0.12, 0.55, 0, -0.18, -0.5 },
+		Neck = { 0.08, -1.15, 0 },
+		RightHip = { -0.3, -0.55, 0 },
+		LeftHip = { 0.4, -0.55, 0 },
+		LeftKnee = { -0.4, 0, 0 },
+	},
+}
+-- しめのヤクザキック（ひざを抱えて、体を反らして前へ蹴り出す）
+local KICK: { Pose } = {
+	{
+		RightHip = { 1.5, 0, 0 },
+		RightKnee = { -1.6, 0, 0 },
+		LeftHip = { -0.2, 0, 0 },
+		LeftKnee = { -0.25, 0, 0 },
+		Root = { 0.15, 0, 0, -0.05 },
+		Waist = { 0.08, 0, 0 },
+		Neck = { -0.15, 0, 0 },
+		RightShoulder = { 0.6, 0, 0.6 },
+		RightElbow = { 1.3, 0, 0 },
+		LeftShoulder = { 0.7, 0, -0.5 },
+		LeftElbow = { 1.2, 0, 0 },
+	},
+	{
+		RightHip = { 1.7, 0, 0 },
+		RightKnee = { -0.05, 0, 0 },
+		LeftHip = { -0.35, 0, 0 },
+		LeftKnee = { -0.15, 0, 0 },
+		Root = { 0.35, 0, 0, 0, -0.45 },
+		Waist = { 0.12, 0, 0 },
+		Neck = { -0.4, 0, 0 },
+		RightShoulder = { -0.3, 0, 0.5 },
+		RightElbow = { 0.6, 0, 0 },
+		LeftShoulder = { 0.4, 0, -0.65 },
+		LeftElbow = { 0.5, 0, 0 },
+	},
+	{
+		RightHip = { 0.9, 0, 0 },
+		RightKnee = { -0.7, 0, 0 },
+		LeftHip = { -0.15, 0, 0 },
+		LeftKnee = { -0.2, 0, 0 },
+		Root = { 0.15, 0, 0, -0.05, -0.3 },
+		Waist = { 0.05, 0, 0 },
+		Neck = { -0.15, 0, 0 },
+	},
+}
+-- 連打すると 左 → 右 → 左 → 右 → 蹴り（素手は5発で1セット）
 local FIST_MOVES: { Move } = {
-	-- 1: 左ジャブ（腰を右にひねって左肩を前へ、前足で踏み込む）
-	fill(FIST_STANCE, {
-		{
-			LeftShoulder = { 0.85, 0, 0.4 },
-			LeftElbow = { 2.25, 0, 0 },
-			Waist = { 0.03, -0.05, 0 },
-			Root = { 0, 0.05, 0, -0.15 },
-			Neck = { 0.05, 0.05, 0 },
-			RightKnee = { -0.45, 0, 0 },
-		},
-		{
-			LeftShoulder = { 1.62, 0, 0.15 },
-			LeftElbow = { 0.05, 0, 0 },
-			Waist = { -0.08, -0.5, 0 },
-			Root = { -0.12, -0.3, 0, -0.18, -0.55 },
-			Neck = { 0.08, 0.75, 0 },
-			LeftHip = { 0.5, 0.3, 0 },
-			LeftKnee = { -0.35, 0, 0 },
-			RightHip = { -0.4, 0.3, 0 },
-			RightKnee = { -0.1, 0, 0 },
-		},
-		{
-			LeftShoulder = { 1.4, 0, 0.25 },
-			LeftElbow = { 0.6, 0, 0 },
-			Waist = { -0.05, -0.35, 0 },
-			Root = { -0.08, -0.2, 0, -0.15, -0.35 },
-			Neck = { 0.05, 0.55, 0 },
-		},
-	}),
-	-- 2: 大振りの右フック（後ろに溜めて、腰から回して振り抜く）
-	fill(FIST_STANCE, {
-		{
-			RightShoulder = { 0.85, 0, 0.55 },
-			RightElbow = { 1.6, 0, 0 },
-			Waist = { 0.03, -0.6, 0 },
-			Root = { 0.02, -0.35, 0, -0.2 },
-			Neck = { 0.05, 0.95, 0 },
-			RightHip = { 0.15, 0.35, 0 },
-			RightKnee = { -0.55, 0, 0 },
-			LeftHip = { 0.2, 0.35, 0 },
-		},
-		{
-			RightShoulder = { 1.65, 0, -0.1 },
-			RightElbow = { 1.2, 0, 0 },
-			LeftShoulder = { 0.85, 0, 0.55 },
-			LeftElbow = { 2.15, 0, 0 },
-			Waist = { -0.15, 0.6, 0 },
-			Root = { -0.15, 0.45, 0, -0.2, -0.6 },
-			Neck = { 0.1, -0.9, 0 },
-			RightHip = { -0.45, -0.45, 0 },
-			RightKnee = { -0.1, 0, 0 },
-			LeftHip = { 0.5, -0.45, 0 },
-			LeftKnee = { -0.45, 0, 0 },
-		},
-		{
-			RightShoulder = { 1.3, 0, -0.7 },
-			RightElbow = { 1.3, 0, 0 },
-			LeftShoulder = { 0.85, 0, 0.55 },
-			LeftElbow = { 2.15, 0, 0 },
-			Waist = { -0.1, 0.8, 0 },
-			Root = { -0.12, 0.55, 0, -0.18, -0.5 },
-			Neck = { 0.08, -1.15, 0 },
-			RightHip = { -0.3, -0.55, 0 },
-			LeftHip = { 0.4, -0.55, 0 },
-			LeftKnee = { -0.4, 0, 0 },
-		},
-	}),
-	-- 3: しめのヤクザキック（ひざを抱えて、体を反らして前へ蹴り出す）
-	fill(FIST_STANCE, {
-		{
-			RightHip = { 1.5, 0, 0 },
-			RightKnee = { -1.6, 0, 0 },
-			LeftHip = { -0.2, 0, 0 },
-			LeftKnee = { -0.25, 0, 0 },
-			Root = { 0.15, 0, 0, -0.05 },
-			Waist = { 0.08, 0, 0 },
-			Neck = { -0.15, 0, 0 },
-			RightShoulder = { 0.6, 0, 0.6 },
-			RightElbow = { 1.3, 0, 0 },
-			LeftShoulder = { 0.7, 0, -0.5 },
-			LeftElbow = { 1.2, 0, 0 },
-		},
-		{
-			RightHip = { 1.7, 0, 0 },
-			RightKnee = { -0.05, 0, 0 },
-			LeftHip = { -0.35, 0, 0 },
-			LeftKnee = { -0.15, 0, 0 },
-			Root = { 0.35, 0, 0, 0, -0.45 },
-			Waist = { 0.12, 0, 0 },
-			Neck = { -0.4, 0, 0 },
-			RightShoulder = { -0.3, 0, 0.5 },
-			RightElbow = { 0.6, 0, 0 },
-			LeftShoulder = { 0.4, 0, -0.65 },
-			LeftElbow = { 0.5, 0, 0 },
-		},
-		{
-			RightHip = { 0.9, 0, 0 },
-			RightKnee = { -0.7, 0, 0 },
-			LeftHip = { -0.15, 0, 0 },
-			LeftKnee = { -0.2, 0, 0 },
-			Root = { 0.15, 0, 0, -0.05, -0.3 },
-			Waist = { 0.05, 0, 0 },
-			Neck = { -0.15, 0, 0 },
-		},
-	}),
+	fill(FIST_STANCE, copyFrames(JAB_L)), -- 1: 左ジャブ
+	fill(FIST_STANCE, mirrorFrames(JAB_L)), -- 2: 右ストレート
+	fill(FIST_STANCE, mirrorFrames(HOOK_R)), -- 3: 左フック
+	fill(FIST_STANCE, copyFrames(HOOK_R)), -- 4: 右フック
+	fill(FIST_STANCE, copyFrames(KICK)), -- 5: ヤクザキック
 }
 
 -- 木刀・日本刀：両手で中段に構える（刀身は手首で前へ倒す）
@@ -2939,10 +2980,13 @@ local function copyPose(p: Pose): Pose
 	return c
 end
 
-type Joint = { m: Motor6D, lastW: CFrame?, base: CFrame? }
+-- m は Motor6D か、新しい関節方式（AnimationConstraint）。どちらも Transform を持つ
+-- rot：関節の向き。R15 はほぼ向きなし、R6 は横や後ろを向いているので、角度をその向きに直して書く
+type Joint = { m: any, rot: CFrame, rotInv: CFrame, lastW: CFrame?, base: CFrame? }
 type Rig = {
 	model: Model,
 	joints: { [string]: Joint },
+	r6: boolean, -- ひじ・腰がない体（ひじの曲げは肩に、腰のひねりは体全体に回す）
 	t: number, -- この体の時計（ヒットストップ中は止まる）
 	freezeUntil: number, -- os.clock
 	swingT: number?,
@@ -2989,19 +3033,33 @@ local function meleeKind(model: Model): string
 	return "fists"
 end
 
+local function isJoint(d: Instance): string?
+	if d:IsA("Motor6D") or d:IsA("AnimationConstraint") then
+		return IS_JOINT[d.Name]
+	end
+	return nil
+end
 local function findJoints(rig: Rig)
 	for _, d in ipairs(rig.model:GetDescendants()) do
-		if d:IsA("Motor6D") and IS_JOINT[d.Name] and not rig.joints[d.Name] then
-			rig.joints[d.Name] = { m = d }
+		local key = isJoint(d)
+		if key and not rig.joints[key] then
+			local rot = CFrame.new()
+			if d:IsA("Motor6D") then
+				rot = d.C0.Rotation
+			elseif d:IsA("AnimationConstraint") and d.Attachment0 then
+				rot = d.Attachment0.CFrame.Rotation
+			end
+			rig.joints[key] = { m = d, rot = rot, rotInv = rot:Inverse() }
 		end
 	end
+	rig.r6 = rig.joints.Root ~= nil and rig.joints.Waist == nil
 end
 
 local function startSwing(rig: Rig, n: number, startT: number)
 	rig.swingFrom = rig.swingT and copyPose(rig.arms) or nil
 	rig.swingT = startT
-	rig.swingN = math.clamp(n, 1, 3)
 	rig.swingKind = meleeKind(rig.model)
+	rig.swingN = math.clamp(n, 1, rig.swingKind == "blade" and #BLADE_MOVES or #FIST_MOVES)
 	rig.combatUntil = math.max(rig.combatUntil, startT + 5)
 end
 
@@ -3012,6 +3070,7 @@ local function track(model: Model)
 	local rig: Rig = {
 		model = model,
 		joints = {},
+		r6 = false,
 		t = 0,
 		freezeUntil = 0,
 		swingT = nil,
@@ -3081,7 +3140,7 @@ local function track(model: Model)
 	table.insert(
 		rig.conns,
 		model.DescendantAdded:Connect(function(d)
-			if d:IsA("Motor6D") and IS_JOINT[d.Name] then
+			if isJoint(d) then
 				findJoints(rig)
 			end
 		end)
@@ -3199,7 +3258,7 @@ local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
 		local moves = kind == "blade" and BLADE_MOVES or FIST_MOVES
 		local move = moves[rig.swingN] or moves[1]
 		local base = kind == "blade" and BLADE_STANCE or FIST_STANCE
-		local finisher = rig.swingN == 3 and kind ~= "npc"
+		local finisher = rig.swingN == #moves and kind ~= "npc"
 		-- しめは少しゆっくり（素手のヤクザキックは溜めが大きいのでさらに長め）
 		local st = (t - rig.swingT) / (finisher and (kind == "fists" and 1.5 or 1.25) or 1)
 		local from = rig.swingFrom or base
@@ -3320,10 +3379,10 @@ local function writeJoint(j: Joint, arm: Angles?, armW: number, add: Angles?)
 	j.base = base
 	local out = base
 	if arm and armW > 0.001 then
-		out = out:Lerp(CFrame.Angles(arm[1], arm[2], arm[3]), math.min(armW, 1))
+		out = out:Lerp(j.rotInv * CFrame.Angles(arm[1], arm[2], arm[3]) * j.rot, math.min(armW, 1))
 	end
 	if add and (add[1] ~= 0 or add[2] ~= 0 or add[3] ~= 0 or add[4] ~= 0 or add[5] ~= 0) then
-		out = out * CFrame.new(0, add[4], add[5]) * CFrame.Angles(add[1], add[2], add[3])
+		out = out * (j.rotInv * CFrame.new(0, add[4], add[5]) * CFrame.Angles(add[1], add[2], add[3]) * j.rot)
 	end
 	j.m.Transform = out
 	j.lastW = out
@@ -3365,6 +3424,19 @@ RunService.Stepped:Connect(function(_, dt)
 			rig.t += dt * timeScale
 		end
 		local weights = poseRig(rig, dt, root, hum)
+		if rig.r6 then
+			-- 腰がないので腰のひねりは体全体で、ひじがないので曲げの一部を肩で見せる
+			local waist = rig.add.Waist
+			if waist then
+				addTo(rig.add, "Root", waist, 1)
+			end
+			for _, side in ipairs({ "Right", "Left" }) do
+				local sh, el = rig.arms[side .. "Shoulder"], rig.arms[side .. "Elbow"]
+				if sh and el and (weights[side .. "Shoulder"] or 0) > 0 then
+					sh[1] += el[1] * 0.3
+				end
+			end
+		end
 		for name, j in pairs(rig.joints) do
 			writeJoint(j, rig.arms[name], weights[name] or 0, rig.add[name])
 		end

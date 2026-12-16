@@ -41,15 +41,18 @@ __run(6)
 local h1 = hench(a)[1]
 print("  kobun dist to owner", (h1:GetPivot().Position - a.Character:GetPivot().Position).Magnitude)
 check((h1:GetPivot().Position - a.Character:GetPivot().Position).Magnitude < 9, "kobun follows")
--- fights thugs near owner
-local th
-local thd
-for _, m in ipairs(workspace.NPCs:GetChildren()) do
-	if m.Humanoid.DisplayName == "チンピラ" and m.Humanoid.Health > 0 then
-		local d = (m:GetPivot().Position - Vector3.new(-6.3, 0, -46)).Magnitude -- 自分の地元の屋台のチンピラ
-		if not thd or d < thd then th, thd = m, d end
-	end
+-- fights thugs near owner（チンピラは縄張りにした店の見張りだけ。Bob が屋台ラーメンを取る）
+local central
+for _, c in ipairs(prompts("Claim turf")) do
+	if c:GetAttribute("OwnerUserId") == nil and (not central or (c.Parent.Position - Vector3.new(12, 0, -123)).Magnitude < (central.Parent.Position - Vector3.new(12, 0, -123)).Magnitude) then central = c end
 end
+central.Triggered:Fire(b)
+__run(6)
+local th
+for _, m in ipairs(workspace.NPCs:GetChildren()) do
+	if m:GetAttribute("GuardFor") == b.UserId and m.Humanoid.Health > 0 then th = m end
+end
+check(th ~= nil, "Bob's shop has a guard")
 print("  thug at", th:GetPivot().Position)
 tp(a, th:GetPivot().Position + Vector3.new(5, -3, 0))
 local hp0 = th.Humanoid.Health

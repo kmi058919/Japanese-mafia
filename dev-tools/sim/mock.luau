@@ -2170,12 +2170,25 @@ Methods.DataStoreService = {
 		return ds
 	end,
 }
+local tagAdded, tagRemoved = {}, {}
 Methods.CollectionService = {
 	AddTag = function(_, inst, tag)
+		if D[inst].tags[tag] then
+			return
+		end
 		D[inst].tags[tag] = true
+		if tagAdded[tag] then
+			tagAdded[tag]:Fire(inst)
+		end
 	end,
 	RemoveTag = function(_, inst, tag)
+		if not D[inst].tags[tag] then
+			return
+		end
 		D[inst].tags[tag] = nil
+		if tagRemoved[tag] then
+			tagRemoved[tag]:Fire(inst)
+		end
 	end,
 	HasTag = function(_, inst, tag)
 		return D[inst].tags[tag] == true
@@ -2190,10 +2203,12 @@ Methods.CollectionService = {
 		return out
 	end,
 	GetInstanceAddedSignal = function(_, tag)
-		return newSignal("tag " .. tag)
+		tagAdded[tag] = tagAdded[tag] or newSignal("tag " .. tag)
+		return tagAdded[tag]
 	end,
 	GetInstanceRemovedSignal = function(_, tag)
-		return newSignal("tag " .. tag)
+		tagRemoved[tag] = tagRemoved[tag] or newSignal("untag " .. tag)
+		return tagRemoved[tag]
 	end,
 }
 

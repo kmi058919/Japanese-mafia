@@ -93,8 +93,8 @@ Config.Ranks = {
 -- home = true は「地元の店」（事務所の前。その組しか取れない・奪われない）
 -- それ以外は激戦区の店（宣戦布告して奪い合う）。grade = 抗争ラウンドの点数（1分あたり）
 Config.ShopTypes = {
-	TakoyakiStall = { name = "Takoyaki Stall", kanji = "たこ焼き", fee = 50, minRank = 1, thugs = 1, home = true },
-	YakisobaStall = { name = "Yakisoba Stall", kanji = "焼きそば", fee = 40, minRank = 1, thugs = 1, home = true },
+	TakoyakiStall = { name = "Takoyaki Stall", kanji = "たこ焼き", fee = 50, minRank = 1, thugs = 0, home = true },
+	YakisobaStall = { name = "Yakisoba Stall", kanji = "焼きそば", fee = 40, minRank = 1, thugs = 0, home = true },
 	RamenStall = { name = "Ramen Stall", kanji = "屋台ラーメン", fee = 90, minRank = 1, thugs = 1, grade = 2 },
 	YakitoriStall = { name = "Yakitori Stall", kanji = "焼き鳥", fee = 70, minRank = 1, thugs = 1, grade = 1 },
 	OdenStall = { name = "Oden Stall", kanji = "おでん", fee = 70, minRank = 1, thugs = 2, grade = 1 },
@@ -128,7 +128,7 @@ Config.Weapons = {
 		name = "Fists",
 		kanji = "素手",
 		melee = true,
-		damage = { 7, 7, 12 }, -- 1発目, 2発目, 3発目（連続技のしめ）
+		damage = { 7, 7, 7, 7, 12 }, -- 左・右・左・右、5発目はしめの蹴り（連打すると左右交互に殴る）
 		range = 5.5,
 		cooldown = 0.38,
 		stagger = 0.35, -- 相手がよろける時間（よろけ中は銃を撃てない）
@@ -287,8 +287,8 @@ Config.Catalogs = {
 --------------------------------------------------------------------------------
 Config.NPC = {
 	Thug = { hp = 45, damage = 6, cooldown = 1.3, speed = 13, aggro = 22, leash = 45, reward = 150 },
-	-- 事務所の前の屋台に居座るチンピラ（近づいた時だけ）
-	HomeThug = { hp = 45, damage = 6, cooldown = 1.3, speed = 13, aggro = 9, leash = 24, reward = 150 },
+	-- 縄張りになった店の見張り（その組と兄弟分以外が近づくと向かってくる）
+	ShopGuard = { hp = 55, damage = 6, cooldown = 1.3, speed = 13, aggro = 12, leash = 26, reward = 150 },
 	Guard = { hp = 70, damage = 8, cooldown = 1.2, speed = 14, aggro = 30, leash = 55, reward = 250 },
 	Raider = { hp = 60, damage = 7, cooldown = 1.2, speed = 15, aggro = 14, leash = 999, reward = 300 },
 	-- 子分（自分についてきて一緒に戦う）
@@ -348,7 +348,10 @@ Config.HENCH_NAMES = {
 }
 -- 見た目の格（体力と腕っぷしのレベルの合計がこれ以上で、アロハ → 組のスーツ）
 Config.HENCH_TIER_AT = { 5, 8 }
-Config.THUG_RESPAWN = 25 -- 縄張りでない店のチンピラが戻ってくるまで（秒）
+-- チンピラは「どこかの組が縄張りにした店」にだけ立つ見張り。空いている店には誰もいない
+-- （数は ShopTypes の thugs。地元の店は他の組が取れないので置かない）
+Config.THUG_RESPAWN = 40 -- 倒された見張りが戻ってくるまで（秒）
+Config.THUG_ARRIVE = 4 -- 店を取ってから見張りが来るまで（秒）
 Config.GUARD_RESPAWN = 45
 Config.RIVAL_GUARDS = 3
 
@@ -503,7 +506,6 @@ Config.Text = {
 	stepPatrol = "Walk the beat: stop %d of %d",
 	debtorPaid = "%s paid up.",
 	roundPrize = "Turf round #%d place! +¥%s",
-	thugsFirst = "Beat the thugs first.",
 	rankTooLow = "You need to be %s for this.",
 	notEnoughMoney = "Not enough money.",
 	lootTaken = "You grabbed ¥%s! Bring it back to your office safe!",
