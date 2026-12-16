@@ -218,6 +218,26 @@ end
 chk(cards == 1, "one henchman card")
 chk(upw and string.find(upw.Text, "Dosu", 1, true) ~= nil, "next weapon offered: " .. tostring(upw and upw.Text))
 chk(findText("テツ") ~= nil, "name shown")
+-- job panel and turf board
+local function findNamed(n) for _, d in ipairs(pg:GetDescendants()) do if d.Name == n then return d end end end
+p1:SetAttribute("JobTitle", "Courier 運び屋")
+p1:SetAttribute("JobStep", "Pick up the package")
+p1:SetAttribute("JobTarget", Vector3.new(10, 0.5, -94))
+p1:SetAttribute("JobEndsAt", workspace:GetServerTimeNow() + 90)
+__run(0.3)
+chk(findNamed("JobPanel") and findNamed("JobPanel").Visible, "job panel shows")
+chk(findNamed("JobStep") and findNamed("JobStep").Text == "Pick up the package", "job step text")
+local mk = workspace.Terrain:FindFirstChild("JobMarker")
+chk(mk and (mk.WorldPosition - Vector3.new(10, 7.5, -94)).Magnitude < 0.01, "job marker placed")
+p1:SetAttribute("JobTitle", nil)
+p1:SetAttribute("JobTarget", nil)
+__run(0.3)
+chk(not findNamed("JobPanel").Visible, "job panel hides")
+game.ReplicatedStorage.MafiaRemotes:SetAttribute("TurfBoard", '[{"uid":1,"kanji":"桜井組","name":"Alice","pts":12,"shops":2,"c":[215,45,55]}]')
+__run(0.3)
+chk(findNamed("TurfRow1") and findNamed("TurfRow1").Visible and string.find(findNamed("TurfRow1").Text, "Alice", 1, true) ~= nil, "turf board row")
+chk(not findNamed("TurfRow2").Visible, "only one row")
+chk(string.find(findNamed("TurfHead").Text, "TURF ROUND", 1, true) ~= nil, "round timer header")
 -- death on client
 p1.Character.Humanoid.Health = 0
 __run(6)

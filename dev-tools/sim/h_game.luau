@@ -61,15 +61,18 @@ __run(3)
 check(p1.Character ~= nil, "character spawned")
 check(p1:GetAttribute("FamilyKanji") == "桜井組", "got family 桜井組")
 local thugs = npcs("チンピラ")
-check(#thugs == 5, "5 thugs spawned (" .. #thugs .. ")")
-check(#npcs(nil) >= 5 + 3 + 1 + 1, "guards, merchant, mentor present (" .. #npcs(nil) .. ")")
+check(#thugs == 9, "9 thugs: 7 central + 2 at Alice's home stalls (" .. #thugs .. ")")
+check(#npcs(nil) >= 9 + 3 + 1 + 1, "guards, merchant, mentor present (" .. #npcs(nil) .. ")")
 
 print("== take ramen stall")
 __equip(p1, "Fists")
 local claims = prompts("Claim turf")
-check(#claims == 4, "4 claim prompts")
-local ramenClaim = nearest(claims, Vector3.new(10.8, 0, -30))
-local thug = nearest(thugs, Vector3.new(10.8, 0, -30))
+check(#claims == 17, "17 claim prompts (12 home + 5 central) " .. #claims)
+local mine = 0
+for _, c in ipairs(claims) do if c:GetAttribute("OwnerUserId") == p1.UserId then mine += 1 end end
+check(mine == 2, "home claim prompts shown only to the office owner (" .. mine .. ")")
+local ramenClaim = nearest(claims, Vector3.new(-10.8, 0, -46))
+local thug = nearest(thugs, Vector3.new(-10.8, 0, -46))
 local m0 = p1:GetAttribute("Money")
 ramenClaim.Triggered:Fire(p1)
 __run(0.1)
@@ -89,12 +92,12 @@ __run(60)
 print("  collect text", collect.ObjectText)
 local m1 = p1:GetAttribute("Money")
 collect.Triggered:Fire(p1)
-check(p1:GetAttribute("Money") - m1 >= 780, "collected ~800 after a minute (" .. p1:GetAttribute("Money") - m1 .. ")")
+check(p1:GetAttribute("Money") - m1 >= 480, "collected ~500 after a minute (" .. p1:GetAttribute("Money") - m1 .. ")")
 
 print("== yakitori")
-local yk = nearest(npcs("チンピラ"), Vector3.new(-10.8, 0, -95))
-check(kill(p1, yk, "Fists"), "killed yakitori thug")
-nearest(prompts("Claim turf"), Vector3.new(-10.8, 0, -95)).Triggered:Fire(p1)
+local yk = nearest(npcs("チンピラ"), Vector3.new(-10.8, 0, -26))
+check(kill(p1, yk, "Fists"), "killed yakisoba thug")
+nearest(prompts("Claim turf"), Vector3.new(-10.8, 0, -26)).Triggered:Fire(p1)
 __run(0.1)
 check(p1:GetAttribute("TurfClaimed") == 2, "claimed 2 shops")
 local izClaim = nearest(prompts("Claim turf"), Vector3.new(13, 0, -140))
@@ -107,7 +110,7 @@ check(p1:GetAttribute("TurfClaimed") == 2, "izakaya blocked at rank 1")
 
 print("== earn & promote")
 tp(p1, Vector3.new(-30, 0, -60))
-__run(240)
+__run(320)
 for _, pp in ipairs(prompts("Collect")) do if pp:GetAttribute("OwnerUserId") == p1.UserId then pp.Triggered:Fire(p1) end end
 print("  money", p1:GetAttribute("Money"))
 check(p1:GetAttribute("Money") >= 5000, "saved 5000")
@@ -164,6 +167,7 @@ check(p1:GetAttribute("Mag") <= 4, "bullets consumed")
 check(gh.Health < hp0, "guard took bullet damage")
 check(netcount("FX", "shot") >= 4, "shot FX broadcast")
 tp(p1, Vector3.new(0, 0, 40))
+__run(1.5) -- 殴られたよろけが終わるまで待つ
 Rm.Shoot.OnServerEvent:Fire(p1, "Pistol", nil, Vector3.new(0, 0, 0))
 __run(0.5)
 local safeShotBlocked = false
@@ -308,19 +312,23 @@ __run(1)
 Rm.Attack.OnServerEvent:Fire(p2, "Fists", p1.Character)
 __run(0.3)
 check(p1.Character.Humanoid.Health >= hpSafe, "no pvp in safe zone")
--- takeover
-local p1turf = 0
-for _, pp in ipairs(prompts("Take over turf")) do p1turf += 1 end
-check(p1turf >= 2, "p1 turfs visible as take-over (events may take one) (" .. p1turf .. ")")
-prompts("Take over turf")[1].Triggered:Fire(p2)
+-- 激戦区の店（居酒屋）は宣戦布告が要る。地元の店には出ない
+local wars = prompts("Declare war")
+check(#wars == 1, "only p1's central shop shows Declare war (" .. #wars .. ")")
+local homeHidden = true
+for _, c in ipairs(prompts("Claim turf")) do
+	if c:GetAttribute("OwnerUserId") == p2.UserId and (c.Parent.Position - Vector3.new(-10.8, 0, -36)).Magnitude < 15 then homeHidden = false end
+end
+check(homeHidden, "p1 home stalls are not claimable by p2")
+wars[1].Triggered:Fire(p2)
 __run(0.1)
-check(p2:GetAttribute("TurfClaimed") == 1, "p2 took over a turf")
+check(p2:GetAttribute("TurfClaimed") == 0, "rank-1 p2 cannot declare war on izakaya")
 
 print("== leave")
 __removePlayer(p1)
 __run(2)
 check(workspace.Map:FindFirstChild("HQ_1") == nil, "p1 HQ removed")
-check(#prompts("Take over turf") <= 1, "only p2 turf remains (" .. #prompts("Take over turf") .. ")")
+check(#prompts("Declare war") == 0, "p1 izakaya held in custody, no war prompt (" .. #prompts("Declare war") .. ")")
 __run(30)
 check(#npcs("チンピラ") >= 3, "thugs returned to freed shops (" .. #npcs("チンピラ") .. ")")
 

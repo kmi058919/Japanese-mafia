@@ -1577,6 +1577,7 @@ setParent(camera, workspace)
 D[camera].props.Focus = CFrame.new(0, 5, 0)
 D[camera].props.FieldOfView = 70
 D[workspace].props.CurrentCamera = camera
+D[workspace].props.Terrain = terrain
 D[workspace].props.Gravity = 196.2
 
 local function raycastParts(origin, dir, params)

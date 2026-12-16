@@ -25,6 +25,10 @@ Config.PISTOL_MIN_RANK = 1
 Config.FAMILIES = {
 	{ name = "Sakurai-gumi", kanji = "桜井組", boss = "桜井", color = Color3.fromRGB(215, 45, 55) },
 	{ name = "Tatsumi-gumi", kanji = "辰巳組", boss = "辰巳", color = Color3.fromRGB(235, 175, 45) },
+	{ name = "Hayase-gumi", kanji = "早瀬組", boss = "早瀬", color = Color3.fromRGB(70, 180, 95) },
+	{ name = "Washio-gumi", kanji = "鷲尾組", boss = "鷲尾", color = Color3.fromRGB(160, 85, 210) },
+	{ name = "Himuro-gumi", kanji = "氷室組", boss = "氷室", color = Color3.fromRGB(225, 228, 235) },
+	{ name = "Owada-gumi", kanji = "大和田組", boss = "大和田", color = Color3.fromRGB(240, 115, 40) },
 }
 -- 敵のNPCの組
 Config.RIVAL = { name = "Kurogane-gumi", kanji = "黒鉄組", boss = "黒鉄", color = Color3.fromRGB(70, 150, 235) }
@@ -86,15 +90,35 @@ Config.Ranks = {
 --------------------------------------------------------------------------------
 -- 店（fee = 1分あたりの用心棒代）
 --------------------------------------------------------------------------------
+-- home = true は「地元の店」（事務所の前。その組しか取れない・奪われない）
+-- それ以外は激戦区の店（宣戦布告して奪い合う）。grade = 抗争ラウンドの点数（1分あたり）
 Config.ShopTypes = {
-	RamenStall = { name = "Ramen Stall", kanji = "屋台ラーメン", fee = 80, minRank = 1, thugs = 1 },
-	YakitoriStall = { name = "Yakitori Stall", kanji = "焼き鳥", fee = 50, minRank = 1, thugs = 1 },
-	Izakaya = { name = "Izakaya", kanji = "居酒屋", fee = 150, minRank = 2, thugs = 2 },
+	TakoyakiStall = { name = "Takoyaki Stall", kanji = "たこ焼き", fee = 50, minRank = 1, thugs = 1, home = true },
+	YakisobaStall = { name = "Yakisoba Stall", kanji = "焼きそば", fee = 40, minRank = 1, thugs = 1, home = true },
+	RamenStall = { name = "Ramen Stall", kanji = "屋台ラーメン", fee = 90, minRank = 1, thugs = 1, grade = 2 },
+	YakitoriStall = { name = "Yakitori Stall", kanji = "焼き鳥", fee = 70, minRank = 1, thugs = 1, grade = 1 },
+	OdenStall = { name = "Oden Stall", kanji = "おでん", fee = 70, minRank = 1, thugs = 2, grade = 1 },
+	Izakaya = { name = "Izakaya", kanji = "居酒屋", fee = 150, minRank = 2, thugs = 2, grade = 3 },
 }
 -- 用心棒代は何分ぶんまで貯まるか（取りに行かないと止まる）
 Config.FEE_CAP_MINUTES = 10
--- 他のプレイヤーの縄張りを奪うのにかかる長押し時間（秒）
-Config.TAKEOVER_HOLD = 4
+
+--------------------------------------------------------------------------------
+-- 激戦区の抗争（他の組の店を奪うには宣戦布告が要る）
+--------------------------------------------------------------------------------
+Config.WAR_WARNING = 60 -- 宣戦布告から攻め始められるまで（秒）。持ち主が戻って守る時間
+Config.WAR_WINDOW = 120 -- 攻めていられる時間（秒）。この間に奪えなければ守り切ったことになる
+Config.WAR_CAPTURE = 20 -- 店の近くに居続けて奪い取るまでの時間（秒）。守る側が近くにいると止まる
+Config.WAR_RADIUS = 14 -- 「店の近く」の距離
+Config.WAR_DECLARE_HOLD = 1.5 -- 宣戦布告の長押し
+Config.PROTECT_AFTER_TAKEOVER = 600 -- 奪われた店はしばらく誰も攻められない（秒）
+Config.PROTECT_AFTER_DEFENSE = 300 -- 守り切った店も少しの間は攻められない（秒）
+Config.RETAKE_LOCK = 900 -- 奪われた人は同じ店をこの間は奪い返せない（秒）
+Config.CUSTODY_TIME = 1800 -- 持ち主が抜けた店は「預かり」になり、この間は誰も取れない（秒）。戻れば返ってくる
+-- 抗争ラウンド：激戦区の店を持っていた時間 × 店の格で点数。区切りごとに上位の組に賞金
+Config.TURF_ROUND = 3600
+Config.WAR_DEFEND_REWARD = 800 -- 守り切った時のごほうび（階級の倍率がかかる）
+Config.TURF_ROUND_PRIZES = { 6000, 3000, 1500 }
 
 --------------------------------------------------------------------------------
 -- 武器
@@ -263,11 +287,25 @@ Config.Catalogs = {
 --------------------------------------------------------------------------------
 Config.NPC = {
 	Thug = { hp = 45, damage = 6, cooldown = 1.3, speed = 13, aggro = 22, leash = 45, reward = 150 },
+	-- 事務所の前の屋台に居座るチンピラ（近づいた時だけ）
+	HomeThug = { hp = 45, damage = 6, cooldown = 1.3, speed = 13, aggro = 9, leash = 24, reward = 150 },
 	Guard = { hp = 70, damage = 8, cooldown = 1.2, speed = 14, aggro = 30, leash = 55, reward = 250 },
 	Raider = { hp = 60, damage = 7, cooldown = 1.2, speed = 15, aggro = 14, leash = 999, reward = 300 },
 	-- 子分（自分についてきて一緒に戦う）
 	Henchman = { hp = 90, damage = 7, cooldown = 1.1, speed = 18, aggro = 16, leash = 40, reward = 120 },
+	-- 依頼の取り立てで、払わずに逆らってくる男
+	Debtor = { hp = 55, damage = 6, cooldown = 1.2, speed = 15, aggro = 10, leash = 70, reward = 0 },
 }
+-- 依頼（駅前の仲介屋から受ける自分だけの仕事。縄張りがなくても稼げる）
+-- reward は階級の倍率がかかる。time = 制限時間（秒）
+Config.Jobs = {
+	Courier = { title = "Courier 運び屋", reward = 650, time = 120 },
+	Collect = { title = "Debt collection 取り立て", reward = 850, time = 150, payChance = 0.5 },
+	Patrol = { title = "Patrol 見回り", reward = 500, time = 120, stops = 3, radius = 7 },
+}
+Config.JOB_COOLDOWN = 12 -- 次の依頼を受けられるまで（秒）
+Config.DEBTOR_NAMES = { "田中", "佐々木", "山口", "小林", "吉田", "松井", "大野", "石川" }
+
 Config.HENCHMAN_COST = 2500 -- 1人雇う値段
 Config.HENCHMAN_MAX = { 0, 1, 2, 3, 3 } -- 階級ごとの最大人数（見習いは0）
 Config.HENCHMAN_RESPAWN = 30 -- やられた子分が事務所に戻ってくるまで（秒）
@@ -395,6 +433,7 @@ Config.Events = {
 		title = "KUROGANE ATTACK",
 		desc = "The Kurogane-gumi are coming for %s's turf: %s!",
 		time = 100, -- この時間で引き上げる
+		warning = 15, -- 予告してから来るまで（秒）
 		raiders = 3,
 		hold = 12, -- 店の前にこの秒数いられると縄張りを取られる
 		reward = 800,
@@ -422,6 +461,48 @@ Config.Text = {
 	turfTaken = "%s is now your turf!",
 	turfLost = "%s was taken by %s!",
 	noTurf = "No one's turf",
+	declareWar = "Declare war",
+	homeTag = "HOME",
+	homeStatus = "Home turf of %s",
+	homeClosed = "準備中  CLOSED",
+	homeOnly = "That's %s's home turf. Only they can run it.",
+	warDeclared = "You declared war on %s's %s! The attack starts in %ds.",
+	warIncoming = "%s (%s) declared war on your %s! They attack in %ds. Get back and hold it!",
+	warIncomingAlly = "Your sworn brother %s's %s is under a war declaration!",
+	warNews = "%s declared war over %s!",
+	warOpenAttacker = "War at %s! Stay near the shop for %ds to take it.",
+	warOpenDefender = "War at %s! Stand by your shop to stop them.",
+	warDefended = "You held %s! +¥%s",
+	warFailed = "The attack on %s failed.",
+	warStatusWarn = "WAR DECLARED  %s",
+	warStatusOpen = "WAR  %d%%  ·  %s",
+	protectStatus = "PROTECTED  %s",
+	protectedFor = "%s is protected for %s.",
+	retakeLock = "You can't retake %s for %s.",
+	oneWar = "You're already fighting a war.",
+	custodyStatus = "HELD (owner away)  %s",
+	custodyBack = "%s was kept for you while you were away.",
+	roundOver = "Turf round over! Top family: %s",
+	takeJob = "Take a job",
+	brokerName = "仲介屋 Broker",
+	jobBusy = "You're on a job. Talk again to drop it.",
+	jobDropped = "Job dropped.",
+	jobWait = "No work right now. Come back in %ds.",
+	jobStart = "Job: %s. Follow the marker!",
+	jobDone = "Job done! +¥%s",
+	jobFailed = "Job failed: %s",
+	jobTimeUp = "time's up",
+	jobDied = "you went down",
+	pickUp = "Pick up the package",
+	handOver = "Hand over the package",
+	collectDebt = "Collect the debt",
+	stepPickUp = "Pick up the package",
+	stepDeliver = "Deliver the package (don't go down!)",
+	stepCollect = "Find %s and collect the debt",
+	stepFight = "%s won't pay. Rough him up!",
+	stepPatrol = "Walk the beat: stop %d of %d",
+	debtorPaid = "%s paid up.",
+	roundPrize = "Turf round #%d place! +¥%s",
 	thugsFirst = "Beat the thugs first.",
 	rankTooLow = "You need to be %s for this.",
 	notEnoughMoney = "Not enough money.",
@@ -568,6 +649,16 @@ local PLAZA_LM_X = 8 -- シネマビルの真ん中
 local PLAZA_LM_W = 44
 local SOUTH_BACK_D = 30 -- 広場の南の建物の奥行き
 local ALLEY_HALF = 6
+-- 事務所の土地（side = -1 は西側, 1 は東側。zc = 土地の真ん中。並びの順に新しく来た人へ渡す）
+local LOT_HALF = 16
+local PLOT_SPECS = {
+	{ side = -1, zc = -36 },
+	{ side = 1, zc = -36 },
+	{ side = -1, zc = -88 },
+	{ side = 1, zc = -68 },
+	{ side = -1, zc = -140 },
+	{ side = -1, zc = -192 },
+}
 local GROUND_FLOOR = 10 -- 1階の高さ
 local FLOOR = 8 -- 2階より上の1階ぶんの高さ
 
@@ -4460,6 +4551,29 @@ local function buildStall(origin, kanji, kind)
 	end
 	if kind == "ramen" then
 		deco(cylinder(m, 1, 1.3, L(-1.8, 3.7, 0.3) * UPRIGHT, Color3.fromRGB(180, 180, 185), Enum.Material.Metal))
+	elseif kind == "oden" then
+		-- 仕切りのある四角い鍋
+		deco(box(m, Vector3.new(2.8, 0.6, 1.2), L(-0.6, 3.5, 0.3), Color3.fromRGB(170, 170, 176), Enum.Material.Metal))
+		for i = 0, 3 do
+			deco(box(m, Vector3.new(0.5, 0.1, 0.9), L(-1.6 + i * 0.68, 3.82, 0.3), Color3.fromRGB(196, 150, 90)))
+		end
+	elseif kind == "takoyaki" then
+		-- 丸い穴の並んだ鉄板（たこ焼き）
+		deco(box(m, Vector3.new(2.6, 0.3, 1.1), L(1, 3.35, 0.3), C.ink, Enum.Material.Metal))
+		for ix = 0, 3 do
+			for iz = 0, 1 do
+				local ball = deco(
+					box(
+						m,
+						Vector3.new(0.42, 0.42, 0.42),
+						L(0.1 + ix * 0.6, 3.62, 0.05 + iz * 0.5),
+						Color3.fromRGB(190, 120, 50)
+					)
+				)
+				ball.Shape = Enum.PartType.Ball
+			end
+		end
+		neon(m, Vector3.new(2.4, 0.06, 0.9), L(1, 3.2, 0.3), Color3.fromRGB(255, 110, 30))
 	else
 		deco(box(m, Vector3.new(2.4, 0.4, 0.8), L(1.2, 3.4, 0.3), C.ink, Enum.Material.Metal))
 		neon(m, Vector3.new(2.2, 0.08, 0.6), L(1.2, 3.62, 0.3), Color3.fromRGB(255, 110, 30))
@@ -4710,10 +4824,44 @@ function World.buildEmptyLot(origin)
 	local function L(x, y, z)
 		return origin * CFrame.new(x, y, z)
 	end
-	for _, s in ipairs({ -1, 1 }) do
-		deco(box(m, Vector3.new(0.3, 4, 0.3), L(s * 2.6, 2, 3), C.darkWood, Enum.Material.Wood))
+	-- 持ち主のいない土地はコインパーキング（白線・輪止め・精算機・P の看板）
+	local white = Color3.fromRGB(226, 226, 220)
+	for i = -2, 2 do
+		local ln = deco(box(m, Vector3.new(0.25, 0.04, 11), L(i * 6.4, 0.22, 9.5), white, Enum.Material.Concrete))
+		ln.Transparency = 0.15
 	end
-	local board = deco(box(m, Vector3.new(6, 3, 0.2), L(0, 4, 3), C.cream, Enum.Material.SmoothPlastic))
+	deco(box(m, Vector3.new(25.6, 0.04, 0.25), L(0, 0.22, 15), white, Enum.Material.Concrete))
+	for i = -2, 1 do
+		deco(box(m, Vector3.new(2.2, 0.3, 0.5), L(i * 6.4 + 3.2, 0.35, 13.8), Color3.fromRGB(230, 200, 40)))
+	end
+	-- 精算機
+	box(m, Vector3.new(1.2, 3.4, 0.9), L(-14, 1.9, 4), Color3.fromRGB(210, 214, 220), Enum.Material.Metal, "PayMachine")
+	neon(m, Vector3.new(0.8, 0.6, 0.05), L(-14, 2.9, 3.53), Color3.fromRGB(120, 220, 140))
+	-- P の看板（夜でも見える）
+	deco(box(m, Vector3.new(0.3, 7, 0.3), L(14, 3.5, 1), C.steel, Enum.Material.Metal))
+	local pSign =
+		box(m, Vector3.new(2.6, 2.6, 0.3), L(14, 7.8, 1), Color3.fromRGB(30, 80, 180), Enum.Material.SmoothPlastic)
+	deco(pSign)
+	label(
+		pSign,
+		Enum.NormalId.Front,
+		"P",
+		Color3.new(1, 1, 1),
+		{ lit = true, strokeT = 1, font = Enum.Font.GothamBlack }
+	)
+	label(
+		pSign,
+		Enum.NormalId.Back,
+		"P",
+		Color3.new(1, 1, 1),
+		{ lit = true, strokeT = 1, font = Enum.Font.GothamBlack }
+	)
+	light(pSign, 12, 0.8, Color3.fromRGB(150, 190, 255))
+	-- 小さな「事務所用地」の立て札（新しく来た組がここに入る）
+	for _, s in ipairs({ -1, 1 }) do
+		deco(box(m, Vector3.new(0.2, 3, 0.2), L(s * 1.6, 1.5, 1), C.darkWood, Enum.Material.Wood))
+	end
+	local board = deco(box(m, Vector3.new(3.8, 1.8, 0.15), L(0, 2.6, 1), C.cream, Enum.Material.SmoothPlastic))
 	label(board, Enum.NormalId.Front, "空き物件\nFOR RENT", C.ink, { lit = true, strokeT = 1 })
 	return { model = m }
 end
@@ -5101,7 +5249,7 @@ local function buildStreetDressing()
 		)
 	end
 	-- 自販機（光の点として大事）
-	vendingMachine(Vector3.new(FRONT, 0.5, -64), Vector3.new(-1, 0, 0))
+	vendingMachine(Vector3.new(FRONT, 0.5, -96), Vector3.new(-1, 0, 0))
 	vendingMachine(Vector3.new(-FRONT, 0.5, -114), Vector3.new(1, 0, 0))
 	vendingMachine(Vector3.new(40, 0.3, ALLEY_Z + ALLEY_HALF), Vector3.new(0, 0, -1))
 	-- 水たまり（雨上がり）
@@ -5244,14 +5392,14 @@ local function buildStreetPoles()
 	local x = ROAD + 0.8
 	local west, east = {}, {}
 	local plan = {
-		{ -1, -30, { sign = "歓楽町一丁目", road = "noParking" } },
-		{ -1, -66, { transformer = true } },
-		{ -1, -102, { sign = "歓楽町一丁目" } },
+		{ -1, -16, { sign = "歓楽町一丁目", road = "noParking" } },
+		{ -1, -62, { transformer = true } },
+		{ -1, -110, { sign = "歓楽町一丁目" } },
 		{ -1, -140, { transformer = true, road = "speed" } },
 		{ -1, -174, {} },
 		{ -1, -212, { transformer = true, sign = "歓楽町二丁目" } },
 		{ 1, -40, { transformer = true } },
-		{ 1, -78, { road = "speed" } },
+		{ 1, -68, { road = "speed" } },
 		{ 1, -116, { transformer = true, sign = "歓楽町一丁目" } },
 		{ 1, -154, {} },
 		{ 1, -196, { transformer = true, road = "noParking" } },
@@ -5285,7 +5433,7 @@ local function buildStreetPoles()
 			end
 		end
 	end
-	trashBin(Vector3.new(FRONT - 1.2, 0.5, -60))
+	trashBin(Vector3.new(FRONT - 1.2, 0.5, -92))
 	trashBin(Vector3.new(-FRONT + 1.2, 0.5, -118))
 	trashBin(Vector3.new(-FRONT + 1.2, 0.5, -170))
 end
@@ -5792,11 +5940,15 @@ function World.build()
 
 	-- 通りの建物（西側）
 	-- （端の建物は、空き地や路地から見える横の面にも汚れや配管を付ける）
-	buildRow(-1, 0, -42, "side", "side")
-	buildRow(-1, -78, -132, "side", "side")
-	buildRow(-1, -168, SOUTH_END, "side", "side")
+	-- 建物の列は事務所の土地のあいだに建てる
+	buildRow(-1, 0, -20, "side", "side")
+	buildRow(-1, -52, -72, "side", "side")
+	buildRow(-1, -104, -124, "side", "side")
+	buildRow(-1, -156, -176, "side", "side")
+	buildRow(-1, -208, SOUTH_END, "side", "side")
 	-- 通りの建物（東側）
-	buildRow(1, 0, ALLEY_Z + ALLEY_HALF, "side", "alley", "hotel") -- 駅側の入口は新しいホテル（古い街との対比）
+	buildRow(1, 0, -20, "side", "side", "hotel") -- 駅側の入口は新しいホテル（古い街との対比）
+	buildRow(1, -84, ALLEY_Z + ALLEY_HALF, "side", "alley")
 	buildRow(1, ALLEY_Z - ALLEY_HALF, -130, "alley", nil)
 	buildRow(1, -150, -172, nil, "side")
 	buildRow(1, -208, SOUTH_END, "side", "side")
@@ -5819,24 +5971,28 @@ function World.build()
 	end
 
 	----------------------------------------------------------------------------
-	-- 事務所の土地（西側に2つ）
+	-- 事務所の土地（西に4つ・東に2つ）
 	----------------------------------------------------------------------------
 	local plots = {}
-	for i, zc in ipairs({ -60, -150 }) do
+	for i, spec in ipairs(PLOT_SPECS) do
+		local side, zc = spec.side, spec.zc
+		local backX = side == -1 and WEST_BACK or EAST_BACK
 		box(
 			map,
-			Vector3.new(-FRONT - WEST_BACK, 0.2, 36),
-			CFrame.new((WEST_BACK - FRONT) / 2, 0.1, zc),
+			Vector3.new(math.abs(backX - side * FRONT), 0.2, LOT_HALF * 2),
+			CFrame.new((backX + side * FRONT) / 2, 0.1, zc),
 			C.lot,
 			Enum.Material.Concrete,
 			"Lot" .. i
 		)
+		local xs = { side * FRONT, backX }
 		plots[i] = {
 			index = i,
-			origin = CFrame.new(-FRONT - 6, 0, zc) * CFrame.Angles(0, -math.pi / 2, 0),
-			lotMin = Vector3.new(WEST_BACK, -10, zc - 18),
-			lotMax = Vector3.new(-FRONT, 100, zc + 18),
-			streetPoint = Vector3.new(-3, 0, zc),
+			side = side,
+			origin = CFrame.new(side * (FRONT + 6), 0, zc) * CFrame.Angles(0, side * math.pi / 2, 0),
+			lotMin = Vector3.new(math.min(xs[1], xs[2]), -10, zc - LOT_HALF),
+			lotMax = Vector3.new(math.max(xs[1], xs[2]), 100, zc + LOT_HALF),
+			streetPoint = Vector3.new(side * 3, 0, zc),
 			family = Config.FAMILIES[i],
 		}
 	end
@@ -5876,17 +6032,34 @@ function World.build()
 			},
 		})
 	end
-	-- 東の歩道の屋台ラーメン（客側 = 通り = -X）
-	addStall("ramen1", "RamenStall", CFrame.new(FRONT - 2.2, 0.5, -30) * CFrame.Angles(0, math.pi / 2, 0), "ramen")
-	-- 西の歩道の焼き鳥（客側 = +X）
+	-- 地元の店：事務所の前の歩道に2軒ずつ。その事務所の組しか縄張りにできない
+	for i, spec in ipairs(PLOT_SPECS) do
+		local side, zc = spec.side, spec.zc
+		local facing = CFrame.Angles(0, side * math.pi / 2, 0) -- 客側 = 通り
+		for k, pair in ipairs({ { -10, "TakoyakiStall", "takoyaki" }, { 10, "YakisobaStall", "yakitori" } }) do
+			addStall(
+				"home" .. i .. (k == 1 and "a" or "b"),
+				pair[2],
+				CFrame.new(side * (FRONT - 2.2), 0.5, zc + pair[1]) * facing,
+				pair[3]
+			)
+			shops[#shops].home = i
+		end
+	end
+	-- ここから下は激戦区（歓楽町の真ん中・懐かし横丁のまわり。宣戦布告して奪い合う）
+	-- 東の歩道の屋台ラーメン（路地と居酒屋のあいだ。客側 = 通り = -X）
+	addStall("ramen1", "RamenStall", CFrame.new(FRONT - 2.2, 0.5, -123) * CFrame.Angles(0, math.pi / 2, 0), "ramen")
+	-- 東の歩道の焼き鳥（居酒屋の南）
 	addStall(
 		"yakitori",
 		"YakitoriStall",
-		CFrame.new(-FRONT + 2.2, 0.5, -95) * CFrame.Angles(0, -math.pi / 2, 0),
+		CFrame.new(FRONT - 2.2, 0.5, -161) * CFrame.Angles(0, math.pi / 2, 0),
 		"yakitori"
 	)
 	-- 路地の屋台ラーメン（客側 = 路地の真ん中 = +Z）
 	addStall("ramen2", "RamenStall", CFrame.new(50, 0.3, ALLEY_Z - 3.6) * CFrame.Angles(0, math.pi, 0), "ramen")
+	-- 南の広場（金星街）のおでん（西のすみ。客側 = 広場の真ん中 = +X）
+	addStall("oden", "OdenStall", CFrame.new(-28, 0.3, -249) * CFrame.Angles(0, -math.pi / 2, 0), "oden")
 
 	-- 居酒屋（東側の建物 z -130〜-150）
 	do
@@ -6037,6 +6210,48 @@ function World.build()
 		)
 	end
 
+	----------------------------------------------------------------------------
+	-- 仲介屋の机（駅前広場の西のすみ。街の「依頼」を受ける所）
+	----------------------------------------------------------------------------
+	local brokerCF = CFrame.new(-27, 0.3, 9) * CFrame.Angles(0, -math.pi / 2, 0) -- 通り（+X）の方を向く
+	do
+		local m = Instance.new("Model")
+		m.Name = "BrokerDesk"
+		m.Parent = map
+		local function L(x, y, z)
+			return brokerCF * CFrame.new(x, y, z)
+		end
+		box(m, Vector3.new(4.2, 2.6, 1.8), L(0, 1.3, -2.4), C.darkWood, Enum.Material.Wood, "BrokerTable")
+		deco(box(m, Vector3.new(4.4, 0.15, 2), L(0, 2.65, -2.4), Color3.fromRGB(90, 30, 30), Enum.Material.Fabric))
+		-- 立て看板
+		for _, x in ipairs({ -3.4, -1.6 }) do
+			deco(box(m, Vector3.new(0.2, 5, 0.2), L(x, 2.5, -1.2), C.darkWood, Enum.Material.Wood))
+		end
+		local board =
+			deco(box(m, Vector3.new(2.2, 3.2, 0.15), L(-2.5, 3.6, -1.3), C.cream, Enum.Material.SmoothPlastic))
+		label(board, Enum.NormalId.Front, "よろず\n仕事\nJOBS", C.ink, { lit = true, strokeT = 1 })
+		label(board, Enum.NormalId.Back, "よろず\n仕事\nJOBS", C.ink, { lit = true, strokeT = 1 })
+		local lan = deco(cylinder(m, 1.4, 1.1, L(1.8, 3.4, -2.4) * UPRIGHT, C.lantern, Enum.Material.Neon))
+		light(lan, 14, 1.2, Color3.fromRGB(255, 150, 90))
+	end
+
+	-- 依頼で行く場所（歩道・路地・南の広場。事務所の土地の前と店の前は避ける）
+	local jobSpots = {
+		Vector3.new(-10, 0.5, -62),
+		Vector3.new(-10, 0.5, -114),
+		Vector3.new(-10, 0.5, -166),
+		Vector3.new(-10, 0.5, -214),
+		Vector3.new(10, 0.5, -10),
+		Vector3.new(10, 0.5, -94),
+		Vector3.new(10, 0.5, -142),
+		Vector3.new(10, 0.5, -214),
+		Vector3.new(28, 0.3, ALLEY_Z),
+		Vector3.new(62, 0.3, ALLEY_Z),
+		Vector3.new(-14, 0.3, -232),
+		Vector3.new(30, 0.3, -246),
+		Vector3.new(2, 0.3, -262),
+	}
+
 	buildLandmarks()
 	buildAlleyClutter()
 	buildStreetPoles()
@@ -6051,6 +6266,8 @@ function World.build()
 		raidSpawn = Vector3.new(0, 0, SOUTH_END + 6),
 		antique = { promptPart = antiqueCounter, labelPart = antiqueLabel },
 		merchantCF = CFrame.new(82, 0.3, ALLEY_Z + 3) * CFrame.Angles(0, math.pi / 2, 0),
+		brokerCF = brokerCF,
+		jobSpots = jobSpots,
 	}
 end
 
@@ -6224,6 +6441,31 @@ function Looks.outfit(role: string, opts: { [string]: any }?): Outfit
 			hat = "fedora",
 			hatColor = Color3.fromRGB(70, 55, 40),
 			glasses = "shades",
+		}
+	elseif role == "Debtor" then
+		-- 借金のある男（くたびれた灰色のスーツ・ゆるんだネクタイ）
+		return {
+			skin = skin,
+			style = "suit",
+			top = pick({ Color3.fromRGB(96, 96, 100), Color3.fromRGB(84, 80, 72), Color3.fromRGB(70, 76, 90) }),
+			shirt = Color3.fromRGB(214, 210, 196),
+			tie = pick({ Color3.fromRGB(120, 40, 40), Color3.fromRGB(40, 60, 110) }),
+			legs = Color3.fromRGB(60, 60, 64),
+			hair = pick({ "slick", "shaved" }),
+			hairColor = Color3.fromRGB(40, 36, 32),
+			glasses = chance(0.5) and "tint" or nil,
+		}
+	elseif role == "Broker" then
+		-- 仲介屋（街の仕事を回す男）：着物に羽織、色付き眼鏡
+		return {
+			skin = skin,
+			style = "kimono",
+			top = Color3.fromRGB(46, 40, 52),
+			legs = Color3.fromRGB(30, 28, 34),
+			accent = Color3.fromRGB(150, 120, 60),
+			hair = "slick",
+			hairColor = Color3.fromRGB(120, 120, 124),
+			glasses = "tint",
 		}
 	elseif role == "Henchman" then
 		-- 子分：育てるほど見た目が良くなる（ジャージ → アロハ → 組のスーツ）
@@ -7521,10 +7763,11 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 -- 決まった場所に決まった数の NPC を置き続ける（倒されたら時間で復活）
-local function newSlots(count, role, cfs, display, respawn)
+local function newSlots(count, role, cfs, display, respawn, stats)
 	return {
 		count = count,
 		role = role,
+		stats = stats,
 		cfs = cfs,
 		display = display,
 		respawn = respawn,
@@ -7543,6 +7786,14 @@ local function slotsAlive(g)
 	end
 	return n
 end
+-- いるNPCを消して、出てこないようにする
+local function clearSlots(g)
+	g.active = false
+	for i, npc in pairs(g.npcs) do
+		removeNPC(npc)
+		g.npcs[i] = nil
+	end
+end
 local function tickSlots(g)
 	if not g.active then
 		return
@@ -7555,6 +7806,7 @@ local function tickSlots(g)
 				local cf = g.cfs[(i - 1) % #g.cfs + 1]
 				local npc = spawnNPC(g.role, cf, {
 					display = g.display,
+					stats = g.stats,
 					onDied = function()
 						g.npcs[i] = nil
 						g.respawnAt[i] = os.clock() + g.respawn
@@ -8474,10 +8726,95 @@ end
 -- 店と縄張り
 --------------------------------------------------------------------------------
 local shops = {}
+local tickTurfRound
+-- 抗争ラウンドの点数（[player] = 点）と終わる時刻
+local turfRound = { points = {}, endsAt = os.clock() + Config.TURF_ROUND }
+
+local GREY = Color3.fromRGB(170, 170, 170)
+local WAR_RED = Color3.fromRGB(255, 90, 80)
+local function mmss(sec)
+	sec = math.max(0, math.ceil(sec))
+	return string.format("%d:%02d", math.floor(sec / 60), sec % 60)
+end
+
+-- 地元の店ならその土地（事務所）を返す
+local function homePlotOf(s)
+	return s.home and plots[s.home] or nil
+end
+
+-- 長押しの表示・誰に見せるかを今の状態に合わせる
+local function refreshClaim(s)
+	local pp = s.claimPrompt
+	pp:SetAttribute("HideForUserId", 0)
+	pp:SetAttribute("HideForAllyOf", 0)
+	pp.ActionText = Text.claim
+	pp.HoldDuration = 1.5
+	local plot = homePlotOf(s)
+	if plot then
+		-- 地元の店：その事務所の持ち主だけ・まだ取っていない時だけ
+		if s.owner == nil and plot.owner then
+			pp:SetAttribute("OwnerUserId", plot.owner.UserId)
+		else
+			pp:SetAttribute("OwnerUserId", -1)
+		end
+		return
+	end
+	if s.custody or s.war then
+		pp:SetAttribute("OwnerUserId", -1)
+		return
+	end
+	pp:SetAttribute("OwnerUserId", nil)
+	if s.owner then
+		pp:SetAttribute("HideForUserId", s.owner.UserId)
+		pp:SetAttribute("HideForAllyOf", s.owner.UserId)
+		pp.ActionText = Text.declareWar
+		pp.HoldDuration = Config.WAR_DECLARE_HOLD
+	end
+end
+
+-- 頭の上の表示（持ち主・抗争・預かり・保護の残り時間）
+local function refreshShopLabel(s)
+	local t = os.clock()
+	if s.owner then
+		local plot = plotOf(s.owner)
+		s.ownerLabel.Text = (plot and plot.family.kanji or "") .. "  " .. s.owner.DisplayName
+		s.ownerLabel.TextColor3 = plot and plot.family.color or GREY
+	elseif s.custody then
+		s.ownerLabel.Text = s.custody.kanji .. "  " .. s.custody.name
+		s.ownerLabel.TextColor3 = s.custody.color
+	else
+		s.ownerLabel.Text = Text.noTurf
+		s.ownerLabel.TextColor3 = GREY
+	end
+	local status, color = "", GREY
+	local w = s.war
+	if w and w.phase == "warning" then
+		status, color = Text.warStatusWarn:format(mmss(w.untilAt - t)), WAR_RED
+	elseif w then
+		status, color =
+			Text.warStatusOpen:format(math.floor(w.progress / Config.WAR_CAPTURE * 100), mmss(w.untilAt - t)), WAR_RED
+	elseif s.custody then
+		status = Text.custodyStatus:format(mmss(s.custody.untilAt - t))
+	elseif s.owner and t < (s.protectUntil or 0) then
+		status, color = Text.protectStatus:format(mmss(s.protectUntil - t)), Color3.fromRGB(120, 180, 255)
+	elseif homePlotOf(s) then
+		local plot = homePlotOf(s)
+		if plot.owner then
+			status, color = Text.homeStatus:format(plot.family.kanji), plot.family.color
+		else
+			-- 事務所が空いている間は店も閉まっている
+			s.ownerLabel.Text = Text.homeClosed
+		end
+	end
+	s.statusLabel.Text = status
+	s.statusLabel.TextColor3 = color
+end
 
 local function setShopOwner(s, player)
 	s.owner = player
 	s.accrued = 0
+	s.war = nil
+	s.custody = nil
 	if s.flag then
 		s.flag:Destroy()
 		s.flag = nil
@@ -8485,24 +8822,250 @@ local function setShopOwner(s, player)
 	local plot = player and plotOf(player)
 	if player and plot then
 		s.flag = World.makeFlag(s.spot.flagCF, plot.family)
-		s.ownerLabel.Text = plot.family.kanji .. "  " .. player.DisplayName
-		s.ownerLabel.TextColor3 = plot.family.color
-	else
-		s.ownerLabel.Text = Text.noTurf
-		s.ownerLabel.TextColor3 = Color3.fromRGB(170, 170, 170)
 	end
 	s.collectPrompt:SetAttribute("OwnerUserId", player and player.UserId or 0)
 	s.collectPrompt.ObjectText = "¥0"
-	s.claimPrompt:SetAttribute("HideForUserId", player and player.UserId or 0)
-	s.claimPrompt:SetAttribute("HideForAllyOf", player and player.UserId or 0)
-	s.claimPrompt.ActionText = player and Text.takeOver or Text.claim
-	s.claimPrompt.HoldDuration = player and Config.TAKEOVER_HOLD or 1.5
 	-- 持ち主がいなくなったらチンピラが戻ってくる
-	s.thugs.active = player == nil
-	if not player then
+	-- （地元の店は、その事務所に誰かが入っている時だけ）
+	local home = homePlotOf(s)
+	s.thugs.active = player == nil and (home == nil or home.owner ~= nil)
+	if home and not home.owner then
+		clearSlots(s.thugs)
+	elseif not player then
 		local t = os.clock()
 		for i = 1, s.thugs.count do
 			s.thugs.respawnAt[i] = t + 8
+		end
+	end
+	refreshClaim(s)
+	refreshShopLabel(s)
+end
+
+-- 縄張りにする（空いている店を取った時・抗争に勝った時）
+local function takeShop(s, player: Player, prev: Player?)
+	setShopOwner(s, player)
+	local st = state(player)
+	if not st.claimed[s.spot.id] then
+		st.claimed[s.spot.id] = true
+		player:SetAttribute("TurfClaimed", (player:GetAttribute("TurfClaimed") or 0) + 1)
+	end
+	toast(player, Text.turfTaken:format(s.def.kanji), "good")
+	if prev and prev ~= player then
+		toast(prev, Text.turfLost:format(s.def.kanji, player.DisplayName), "bad")
+	end
+	local plot = plotOf(player)
+	R.FX:FireAllClients("claim", { pos = s.spot.promptPart.Position, color = plot and plot.family.color })
+end
+
+local function warOf(player)
+	for _, sh in ipairs(shops) do
+		if sh.war and sh.war.attacker == player then
+			return sh
+		end
+	end
+	return nil
+end
+
+-- 宣戦布告（激戦区の、他の組の店）
+local function declareWar(s, player: Player)
+	local owner = s.owner
+	local t = os.clock()
+	if allyOf(player) == owner then
+		toast(player, Text.allyTurf, "bad")
+		return
+	end
+	if getRank(player) < s.def.minRank then
+		local need = Config.Ranks[s.def.minRank]
+		toast(player, Text.rankTooLow:format(need.kanji .. " (" .. need.id .. ")"), "bad")
+		return
+	end
+	if not plotOf(player) then
+		toast(player, Text.noPlot, "bad")
+		return
+	end
+	if t < (s.protectUntil or 0) then
+		toast(player, Text.protectedFor:format(s.def.kanji, mmss(s.protectUntil - t)), "bad")
+		return
+	end
+	local lock = s.lockFor[player.UserId]
+	if lock and t < lock then
+		toast(player, Text.retakeLock:format(s.def.kanji, mmss(lock - t)), "bad")
+		return
+	end
+	if warOf(player) then
+		toast(player, Text.oneWar, "bad")
+		return
+	end
+	s.war = { attacker = player, phase = "warning", untilAt = t + Config.WAR_WARNING, progress = 0 }
+	local fam = plotOf(player).family.kanji
+	toast(player, Text.warDeclared:format(owner.DisplayName, s.def.kanji, Config.WAR_WARNING), "info")
+	toast(owner, Text.warIncoming:format(player.DisplayName, fam, s.def.kanji, Config.WAR_WARNING), "bad")
+	local ally = allyOf(owner)
+	if ally then
+		toast(ally, Text.warIncomingAlly:format(owner.DisplayName, s.def.kanji), "bad")
+	end
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other ~= player and other ~= owner and other ~= ally then
+			toast(other, Text.warNews:format(fam, s.def.kanji), "info")
+		end
+	end
+	R.FX:FireAllClients("alarm", { pos = s.spot.promptPart.Position })
+	refreshClaim(s)
+	refreshShopLabel(s)
+end
+
+local function endWar(s, result)
+	local w = s.war
+	if not w then
+		return
+	end
+	local t = os.clock()
+	local attacker, owner = w.attacker, s.owner
+	s.war = nil
+	if result == "won" and owner then
+		takeShop(s, attacker, owner)
+		s.protectUntil = t + Config.PROTECT_AFTER_TAKEOVER
+		s.lockFor[owner.UserId] = t + Config.RETAKE_LOCK
+	elseif result == "defended" and owner then
+		s.protectUntil = t + Config.PROTECT_AFTER_DEFENSE
+		local amount = math.floor(Config.WAR_DEFEND_REWARD * rankMult(owner))
+		addMoney(owner, amount)
+		toast(owner, Text.warDefended:format(s.def.kanji, fmt(amount)), "money")
+		toast(attacker, Text.warFailed:format(s.def.kanji), "bad")
+	end
+	refreshClaim(s)
+	refreshShopLabel(s)
+end
+
+-- 近くにいるか（生きているキャラクターだけ）
+local function nearPos(model, pos)
+	local hum, root = charParts(model)
+	return hum ~= nil and hum.Health > 0 and root ~= nil and (root.Position - pos).Magnitude <= Config.WAR_RADIUS
+end
+local function sideNear(player, pos, withHenchmen)
+	if not player then
+		return false
+	end
+	if nearPos(player.Character, pos) then
+		return true
+	end
+	local ally = allyOf(player)
+	if ally and nearPos(ally.Character, pos) then
+		return true
+	end
+	local hs = withHenchmen and henchmen[player]
+	if hs then
+		for _, npc in pairs(hs.list) do
+			if npc and npc.model and nearPos(npc.model, pos) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function tickWars(dt)
+	local t = os.clock()
+	for _, s in ipairs(shops) do
+		local w = s.war
+		if not w then
+			continue
+		end
+		if not w.attacker.Parent or not s.owner or not s.owner.Parent then
+			endWar(s, "cancel")
+			continue
+		end
+		if w.phase == "warning" then
+			if t >= w.untilAt then
+				w.phase = "open"
+				w.untilAt = t + Config.WAR_WINDOW
+				toast(w.attacker, Text.warOpenAttacker:format(s.def.kanji, Config.WAR_CAPTURE), "info")
+				toast(s.owner, Text.warOpenDefender:format(s.def.kanji), "bad")
+				refreshClaim(s)
+			end
+		else
+			local pos = s.spot.promptPart.Position
+			local atk = sideNear(w.attacker, pos, true)
+			local def = sideNear(s.owner, pos, true)
+			if atk and not def then
+				w.progress += dt
+			elseif def and not atk then
+				w.progress = math.max(0, w.progress - dt * 0.5)
+			end
+			w.contested = atk and def
+			if w.progress >= Config.WAR_CAPTURE then
+				endWar(s, "won")
+				continue
+			elseif t >= w.untilAt then
+				endWar(s, "defended")
+				continue
+			end
+		end
+		refreshShopLabel(s)
+	end
+end
+
+-- 持ち主が街を出た店：激戦区の店は「預かり」、地元の店は空きに戻す
+local function holdShopsOf(player)
+	for _, s in ipairs(shops) do
+		if s.war and s.war.attacker == player then
+			endWar(s, "cancel")
+		end
+		if s.owner ~= player then
+			continue
+		end
+		if s.home then
+			setShopOwner(s, nil)
+		else
+			local plot = plotOf(player)
+			local flag = s.flag
+			s.flag = nil -- 旗は残しておく
+			setShopOwner(s, nil)
+			s.flag = flag
+			s.thugs.active = false
+			s.custody = {
+				userId = player.UserId,
+				name = player.DisplayName,
+				kanji = plot and plot.family.kanji or "",
+				color = plot and plot.family.color or GREY,
+				untilAt = os.clock() + Config.CUSTODY_TIME,
+			}
+			refreshClaim(s)
+			refreshShopLabel(s)
+		end
+	end
+end
+
+-- 預かりの店を、戻ってきた持ち主に返す
+local function returnHeldShops(player)
+	for _, s in ipairs(shops) do
+		if s.custody and s.custody.userId == player.UserId then
+			if plotOf(player) then
+				setShopOwner(s, player)
+				toast(player, Text.custodyBack:format(s.def.kanji), "good")
+			else
+				setShopOwner(s, nil)
+			end
+		end
+	end
+end
+
+-- 地元の店の表示を、事務所の持ち主が変わった時に合わせる
+local function refreshHomeShops(plot)
+	for _, s in ipairs(shops) do
+		if s.home == plot.index then
+			if s.owner and s.owner ~= plot.owner then
+				setShopOwner(s, nil)
+			elseif not s.owner then
+				-- 事務所に人が入ればチンピラが出てくる・空けば消える
+				setShopOwner(s, nil)
+				for i = 1, s.thugs.count do
+					s.thugs.respawnAt[i] = os.clock() + 1
+				end
+			else
+				refreshClaim(s)
+				refreshShopLabel(s)
+			end
 		end
 	end
 end
@@ -8512,32 +9075,49 @@ for _, spot in ipairs(world.shops) do
 	local s = {
 		spot = spot,
 		def = def,
+		home = spot.home,
 		owner = nil,
 		accrued = 0,
-		thugs = newSlots(def.thugs, "Thug", spot.thugCFs, "チンピラ", Config.THUG_RESPAWN),
+		protectUntil = 0,
+		lockFor = {},
+		thugs = newSlots(
+			def.thugs,
+			"Thug",
+			spot.thugCFs,
+			"チンピラ",
+			Config.THUG_RESPAWN,
+			-- 地元の屋台のチンピラは、屋台に近づいた時だけ向かってくる（事務所の入口で絡まれないように）
+			spot.home and Config.NPC.HomeThug or nil
+		),
 	}
-	local bb = billboard(spot.labelPart, 6.5, 220, 70)
-	bbLabel(bb, 0, 0.45, def.kanji, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	local bb = billboard(spot.labelPart, 7, 220, 92)
+	bbLabel(bb, 0, 0.36, def.kanji, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	local tag = spot.home and Text.homeTag or (string.rep("★", def.grade or 1))
 	bbLabel(
 		bb,
-		0.45,
-		0.25,
-		string.format("¥%d/min  ·  %s+", def.fee, Config.Ranks[def.minRank].kanji),
+		0.36,
+		0.2,
+		string.format("¥%d/min  ·  %s+  ·  %s", def.fee, Config.Ranks[def.minRank].kanji, tag),
 		Color3.fromRGB(240, 200, 90)
 	)
-	s.ownerLabel = bbLabel(bb, 0.72, 0.28, Text.noTurf, Color3.fromRGB(170, 170, 170))
+	s.ownerLabel = bbLabel(bb, 0.56, 0.22, Text.noTurf, GREY)
+	s.statusLabel = bbLabel(bb, 0.78, 0.2, "", GREY)
 
 	s.claimPrompt = makePrompt(spot.promptPart, Text.claim, def.kanji, 1.5, Enum.KeyCode.E, 10)
-	s.claimPrompt:SetAttribute("HideForUserId", 0)
 	s.collectPrompt = makePrompt(spot.promptPart, Text.collect, "¥0", 0, Enum.KeyCode.E, 10)
 	s.collectPrompt:SetAttribute("OwnerUserId", 0)
 
 	s.claimPrompt.Triggered:Connect(function(player)
-		if s.owner == player then
+		if s.owner == player or s.custody or s.war then
 			return
 		end
-		if s.owner and allyOf(player) == s.owner then
-			toast(player, Text.allyTurf, "bad")
+		local home = homePlotOf(s)
+		if home and home.owner ~= player then
+			toast(player, Text.homeOnly:format(home.family.kanji), "bad")
+			return
+		end
+		if s.owner then
+			declareWar(s, player)
 			return
 		end
 		if slotsAlive(s.thugs) > 0 then
@@ -8549,23 +9129,11 @@ for _, spot in ipairs(world.shops) do
 			toast(player, Text.rankTooLow:format(need.kanji .. " (" .. need.id .. ")"), "bad")
 			return
 		end
-		local plot = plotOf(player)
-		if not plot then
+		if not plotOf(player) then
 			toast(player, Text.noPlot, "bad")
 			return
 		end
-		local prev = s.owner
-		setShopOwner(s, player)
-		local st = state(player)
-		if not st.claimed[spot.id] then
-			st.claimed[spot.id] = true
-			player:SetAttribute("TurfClaimed", (player:GetAttribute("TurfClaimed") or 0) + 1)
-		end
-		toast(player, Text.turfTaken:format(def.kanji), "good")
-		if prev and prev ~= player then
-			toast(prev, Text.turfLost:format(def.kanji, player.DisplayName), "bad")
-		end
-		R.FX:FireAllClients("claim", { pos = spot.promptPart.Position, color = plot.family.color })
+		takeShop(s, player, nil)
 	end)
 
 	s.collectPrompt.Triggered:Connect(function(player)
@@ -8583,7 +9151,97 @@ for _, spot in ipairs(world.shops) do
 	end)
 
 	table.insert(shops, s)
+	if s.home then
+		s.thugs.active = false -- 事務所に誰か入るまでは閉まっている
+	end
+	refreshClaim(s)
+	refreshShopLabel(s)
 end
+
+-- 抗争ラウンド：番付を画面に出す（MafiaRemotes の属性 TurfBoard / TurfRoundEnd）
+local lastBoard = ""
+local function publishTurfBoard()
+	local rows = {}
+	for p, pts in pairs(turfRound.points) do
+		local plot = p.Parent and plotOf(p)
+		if plot and pts > 0 then
+			local n = 0
+			for _, sh in ipairs(shops) do
+				if sh.owner == p and not sh.home then
+					n += 1
+				end
+			end
+			local c = plot.family.color
+			table.insert(rows, {
+				uid = p.UserId,
+				kanji = plot.family.kanji,
+				name = p.DisplayName,
+				pts = math.floor(pts),
+				shops = n,
+				c = { math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255) },
+			})
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.pts ~= b.pts then
+			return a.pts > b.pts
+		end
+		return a.uid < b.uid
+	end)
+	local json = HttpService:JSONEncode(rows)
+	if json ~= lastBoard then
+		lastBoard = json
+		remotes:SetAttribute("TurfBoard", json)
+	end
+	return rows
+end
+
+tickTurfRound = function()
+	local t = os.clock()
+	local rows = publishTurfBoard()
+	if t < turfRound.endsAt then
+		return
+	end
+	-- 区切り：上位の組に賞金
+	local winners = {}
+	for i, row in ipairs(rows) do
+		local prize = Config.TURF_ROUND_PRIZES[i]
+		if not prize or row.pts <= 0 then
+			break
+		end
+		local p = Players:GetPlayerByUserId(row.uid)
+		if p then
+			addMoney(p, prize)
+			toast(p, Text.roundPrize:format(i, fmt(prize)), "money")
+		end
+		table.insert(winners, row.kanji)
+	end
+	if #winners > 0 then
+		for _, p in ipairs(Players:GetPlayers()) do
+			toast(p, Text.roundOver:format(winners[1]), "info")
+		end
+	end
+	turfRound.points = {}
+	turfRound.endsAt = t + Config.TURF_ROUND
+	remotes:SetAttribute("TurfRoundEnd", workspace:GetServerTimeNow() + Config.TURF_ROUND)
+	publishTurfBoard()
+end
+remotes:SetAttribute("TurfRoundEnd", workspace:GetServerTimeNow() + Config.TURF_ROUND)
+remotes:SetAttribute("TurfBoard", "[]")
+
+-- 抗争の進み具合は 0.25 秒ごと
+task.spawn(function()
+	local last = os.clock()
+	while true do
+		task.wait(0.25)
+		local t = os.clock()
+		local ok, err = pcall(tickWars, t - last)
+		last = t
+		if not ok then
+			warn("[Mafia] war error:", err)
+		end
+	end
+end)
 
 --------------------------------------------------------------------------------
 -- 黒鉄組の本部と金庫
@@ -8736,6 +9394,280 @@ task.spawn(function()
 			R.OpenShop:FireClient(player, catalogView(player, "black"))
 		end)
 	end
+end)
+
+--------------------------------------------------------------------------------
+-- 依頼（駅前の仲介屋から受ける、自分だけの短い仕事）
+--------------------------------------------------------------------------------
+local jobs = {} -- [player] = 進行中の依頼
+local jobDropAsk = {} -- [player] = もう一度話せばやめる、の期限
+
+local function jobSpotsFar(from: Vector3?, count: number, minDist: number)
+	local list = table.clone(world.jobSpots)
+	for i = #list, 2, -1 do
+		local j = math.random(i)
+		list[i], list[j] = list[j], list[i]
+	end
+	local out = {}
+	local last = from
+	for _, p in ipairs(list) do
+		if not last or (p - last).Magnitude >= minDist then
+			table.insert(out, p)
+			last = p
+			if #out >= count then
+				break
+			end
+		end
+	end
+	-- 遠い場所が足りなければ、近くても入れる
+	for _, p in ipairs(list) do
+		if #out >= count then
+			break
+		end
+		if not table.find(out, p) then
+			table.insert(out, p)
+		end
+	end
+	return out
+end
+
+local function setJobStep(player, step: string, target: Vector3?)
+	player:SetAttribute("JobStep", step)
+	player:SetAttribute("JobTarget", target)
+end
+
+local function clearJobThings(job)
+	if job.part then
+		job.part:Destroy()
+		job.part = nil
+	end
+	if job.npc then
+		removeNPC(job.npc)
+		job.npc = nil
+	end
+	if job.diedConn then
+		job.diedConn:Disconnect()
+	end
+end
+
+local function endJob(player, ok: boolean, why: string?)
+	local job = jobs[player]
+	if not job then
+		return
+	end
+	jobs[player] = nil
+	clearJobThings(job)
+	state(player).jobReadyAt = os.clock() + Config.JOB_COOLDOWN
+	for _, a in ipairs({ "JobTitle", "JobStep", "JobTarget", "JobEndsAt", "JobCarry" }) do
+		player:SetAttribute(a, nil)
+	end
+	if ok then
+		local amount = math.floor(job.def.reward * rankMult(player))
+		addMoney(player, amount)
+		toast(player, Text.jobDone:format(fmt(amount)), "money")
+		local _, root = charParts(player.Character)
+		if root then
+			R.FX:FireClient(player, "cash", { pos = root.Position, amount = amount })
+		end
+	elseif why then
+		toast(player, Text.jobFailed:format(why), "bad")
+	end
+end
+
+-- 自分にだけ見える長押しの場所
+local function jobPrompt(player, job, pos: Vector3, action: string, hold: number, onDone)
+	if job.part then
+		job.part:Destroy()
+	end
+	local part = Instance.new("Part")
+	part.Name = "JobSpot"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Transparency = 1
+	part.Size = Vector3.new(1, 1, 1)
+	part.Position = pos + Vector3.new(0, 2.5, 0)
+	part.Parent = workspace
+	local pp = makePrompt(part, action, job.def.title, hold, Enum.KeyCode.E, 9)
+	pp:SetAttribute("OwnerUserId", player.UserId)
+	pp.Triggered:Connect(function(who)
+		if who == player and jobs[player] == job then
+			onDone()
+		end
+	end)
+	job.part = part
+end
+
+local function startJob(player)
+	local kinds = { "Courier", "Collect", "Patrol" }
+	local kind = kinds[math.random(#kinds)]
+	local def = Config.Jobs[kind]
+	local job = { kind = kind, def = def, endsAt = os.clock() + def.time }
+	jobs[player] = job
+	player:SetAttribute("JobTitle", def.title)
+	player:SetAttribute("JobEndsAt", serverNow() + def.time)
+	local _, root = charParts(player.Character)
+	local here = root and root.Position
+	if kind == "Courier" then
+		local spots = jobSpotsFar(here, 2, 70)
+		setJobStep(player, Text.stepPickUp, spots[1])
+		jobPrompt(player, job, spots[1], Text.pickUp, 1, function()
+			player:SetAttribute("JobCarry", true)
+			setJobStep(player, Text.stepDeliver, spots[2])
+			jobPrompt(player, job, spots[2], Text.handOver, 1, function()
+				endJob(player, true)
+			end)
+		end)
+		-- 運んでいる間にやられたら失敗
+		local hum = charParts(player.Character)
+		if hum then
+			job.diedConn = hum.Died:Connect(function()
+				if jobs[player] == job and player:GetAttribute("JobCarry") then
+					endJob(player, false, Text.jobDied)
+				end
+			end)
+		end
+	elseif kind == "Collect" then
+		local spot = jobSpotsFar(here, 1, 50)[1]
+		local name = Config.DEBTOR_NAMES[math.random(#Config.DEBTOR_NAMES)]
+		job.debtor = name
+		setJobStep(player, Text.stepCollect:format(name), spot)
+		task.spawn(function()
+			local npc = spawnNPC("Family", CFrame.new(spot), {
+				anchored = true,
+				colors = Looks.outfit("Debtor"),
+				display = "借金持ち " .. name,
+			})
+			if not npc then
+				return
+			end
+			if jobs[player] ~= job then
+				removeNPC(npc)
+				return
+			end
+			job.npc = npc
+			local pp = makePrompt(npc.root, Text.collectDebt, name, 1.5, Enum.KeyCode.E, 9)
+			pp:SetAttribute("OwnerUserId", player.UserId)
+			pp.Triggered:Connect(function(who)
+				if who ~= player or jobs[player] ~= job or job.fighting then
+					return
+				end
+				if math.random() < def.payChance then
+					toast(player, Text.debtorPaid:format(name), "good")
+					endJob(player, true)
+					return
+				end
+				-- 払わない：殴り合いになる
+				job.fighting = true
+				local at = npc.root.CFrame
+				removeNPC(npc)
+				job.npc = nil
+				setJobStep(player, Text.stepFight:format(name), spot)
+				local fighter = spawnNPC("Debtor", at, {
+					display = "借金持ち " .. name,
+					onDied = function()
+						if jobs[player] == job then
+							toast(player, Text.debtorPaid:format(name), "good")
+							endJob(player, true)
+						end
+					end,
+				})
+				if fighter then
+					if jobs[player] ~= job then
+						removeNPC(fighter)
+						return
+					end
+					job.npc = fighter
+					fighter.forced = player.Character
+				end
+			end)
+		end)
+	else
+		local spots = jobSpotsFar(here, def.stops, 40)
+		job.stops = spots
+		job.stop = 1
+		setJobStep(player, Text.stepPatrol:format(1, #spots), spots[1])
+	end
+	toast(player, Text.jobStart:format(def.title), "info")
+end
+
+local function tickJobs()
+	local t = os.clock()
+	for player, job in pairs(jobs) do
+		if not player.Parent then
+			clearJobThings(job)
+			jobs[player] = nil
+			continue
+		end
+		if t >= job.endsAt then
+			endJob(player, false, Text.jobTimeUp)
+			continue
+		end
+		if job.kind == "Patrol" then
+			local _, root = charParts(player.Character)
+			local target = job.stops[job.stop]
+			if root and target and (flat(root.Position - target)).Magnitude <= job.def.radius then
+				job.stop += 1
+				if job.stop > #job.stops then
+					endJob(player, true)
+				else
+					setJobStep(player, Text.stepPatrol:format(job.stop, #job.stops), job.stops[job.stop])
+				end
+			end
+		end
+	end
+end
+
+task.spawn(function()
+	local broker = spawnNPC("Family", world.brokerCF, {
+		anchored = true,
+		colors = Looks.outfit("Broker"),
+		display = Text.brokerName,
+	})
+	if not broker then
+		return
+	end
+	local pp = makePrompt(broker.root, Text.takeJob, Text.brokerName, 0.4, Enum.KeyCode.E, 10)
+	pp.Triggered:Connect(function(player)
+		local t = os.clock()
+		if jobs[player] then
+			if jobDropAsk[player] and t < jobDropAsk[player] then
+				jobDropAsk[player] = nil
+				endJob(player, false, nil)
+				toast(player, Text.jobDropped, "info")
+			else
+				jobDropAsk[player] = t + 5
+				toast(player, Text.jobBusy, "info")
+			end
+			return
+		end
+		local ready = state(player).jobReadyAt or 0
+		if t < ready then
+			toast(player, Text.jobWait:format(math.ceil(ready - t)), "info")
+			return
+		end
+		startJob(player)
+	end)
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		local ok, err = pcall(tickJobs)
+		if not ok then
+			warn("[Mafia] job error:", err)
+		end
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	local job = jobs[player]
+	if job then
+		clearJobThings(job)
+		jobs[player] = nil
+	end
+	jobDropAsk[player] = nil
 end)
 
 --------------------------------------------------------------------------------
@@ -9432,6 +10364,7 @@ local function onPlayerAdded(player)
 		player:SetAttribute("FamilyName", plot.family.name)
 		player:SetAttribute("FamilyColor", plot.family.color)
 		buildPlotHQ(plot)
+		refreshHomeShops(plot)
 	else
 		player:SetAttribute("FamilyKanji", "")
 		player.RespawnLocation = world.stationSpawn
@@ -9439,6 +10372,8 @@ local function onPlayerAdded(player)
 			toast(player, Text.noPlot, "info")
 		end)
 	end
+
+	returnHeldShops(player)
 
 	player.CharacterAdded:Connect(function(ch)
 		onCharacterAdded(player, ch)
@@ -9459,6 +10394,9 @@ local function onPlayerRemoving(player)
 			invites[target] = nil
 		end
 	end
+	-- 激戦区の店は預かりに（先に。組の名前を残すため）
+	holdShopsOf(player)
+	turfRound.points[player] = nil
 	local plot = plotOf(player)
 	if plot then
 		for _, npc in ipairs(plot.raid.raiders) do
@@ -9467,11 +10405,7 @@ local function onPlayerRemoving(player)
 		plot.raid = newRaidState(Config.RAID_FIRST_DELAY)
 		plot.owner = nil
 		buildPlotHQ(plot)
-	end
-	for _, s in ipairs(shops) do
-		if s.owner == player then
-			setShopOwner(s, nil)
-		end
+		refreshHomeShops(plot)
 	end
 	pstate[player] = nil
 end
@@ -9531,7 +10465,7 @@ local function startShopRaid()
 	local owned = {}
 	for _, s in ipairs(shops) do
 		-- 見習いの縄張りは狙われない（始めたばかりの人を守る）
-		if s.owner and s.owner.Parent and getRank(s.owner) >= Config.Events.ShopRaid.minRank then
+		if s.owner and s.owner.Parent and not s.war and getRank(s.owner) >= Config.Events.ShopRaid.minRank then
 			table.insert(owned, s)
 		end
 	end
@@ -9540,11 +10474,16 @@ local function startShopRaid()
 	end
 	local def = Config.Events.ShopRaid
 	local shop = owned[math.random(#owned)]
-	local sr = { shop = shop, raiders = {}, hold = 0, endAt = os.clock() + def.time, spawned = 0 }
+	local sr = { shop = shop, raiders = {}, hold = 0, endAt = os.clock() + def.time + def.warning, spawned = 0 }
 	shopRaid = sr
 	local target = shop.spot.promptPart.Position
 	for i = 1, def.raiders do
-		task.spawn(function()
+		-- 予告してから集まってくる（持ち主が店に戻る時間）
+		task.delay(def.warning, function()
+			if shopRaid ~= sr then
+				sr.spawned += 1
+				return
+			end
 			local cf = CFrame.new(world.raidSpawn + Vector3.new((i - 2) * 3, 0, 0))
 			local npc = spawnNPC("Raider", cf, { display = Config.RIVAL.kanji .. " 殴り込み" })
 			sr.spawned += 1
@@ -9569,7 +10508,7 @@ local function startShopRaid()
 		kanji = def.kanji,
 		title = def.title,
 		desc = def.desc:format(shop.owner.DisplayName, shop.def.kanji),
-		time = def.time,
+		time = def.time + def.warning,
 		pos = target,
 		ownerId = shop.owner.UserId,
 	})
@@ -9656,6 +10595,7 @@ task.spawn(function()
 	while true do
 		task.wait(1)
 		local ok, err = pcall(function()
+			local now = os.clock()
 			for _, s in ipairs(shops) do
 				if s.owner then
 					if not s.owner.Parent then
@@ -9665,11 +10605,24 @@ task.spawn(function()
 						local cap = perMin * Config.FEE_CAP_MINUTES
 						s.accrued = math.min(s.accrued + perMin / 60, cap)
 						s.collectPrompt.ObjectText = "¥" .. fmt(s.accrued) .. (s.accrued >= cap and "  (FULL)" or "")
+						if not s.home then
+							-- 抗争ラウンドの点数（激戦区の店だけ）
+							local pts = turfRound.points
+							pts[s.owner] = (pts[s.owner] or 0) + (s.def.grade or 1) / 60
+						end
+					end
+				elseif s.custody then
+					if now >= s.custody.untilAt then
+						setShopOwner(s, nil)
 					end
 				else
 					tickSlots(s.thugs)
 				end
+				if not s.war then
+					refreshShopLabel(s)
+				end
 			end
+			tickTurfRound()
 			tickSlots(rival.guards)
 			for _, p in ipairs(Players:GetPlayers()) do
 				if plotOf(p) then
@@ -11920,6 +12873,171 @@ player:GetAttributeChangedSignal("HenchData"):Connect(function()
 end)
 player:GetAttributeChangedSignal("Henchmen"):Connect(renderHench)
 renderHench()
+
+--------------------------------------------------------------------------------
+-- 依頼（左の小さなパネル＋行き先の目印）
+--------------------------------------------------------------------------------
+local jobPanel = new("Frame", {
+	Name = "JobPanel",
+	Size = UDim2.fromOffset(290, 62),
+	Position = UDim2.new(0, 12, 0.26, 166),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.2,
+	Visible = false,
+}, gui)
+corner(jobPanel, 6)
+new("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 }, jobPanel)
+local jobTitle = textLabel(jobPanel, {
+	Position = UDim2.fromOffset(14, 4),
+	Size = UDim2.fromOffset(210, 22),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 15,
+	TextColor3 = COLORS.gold,
+	Text = "",
+})
+local jobTimer = textLabel(jobPanel, {
+	Position = UDim2.fromOffset(220, 4),
+	Size = UDim2.fromOffset(60, 22),
+	TextSize = 15,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	Text = "",
+})
+local jobStep = textLabel(jobPanel, {
+	Name = "JobStep",
+	Position = UDim2.fromOffset(14, 26),
+	Size = UDim2.fromOffset(268, 32),
+	Font = Enum.Font.Gotham,
+	TextSize = 13,
+	TextWrapped = true,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	TextColor3 = Color3.fromRGB(220, 220, 220),
+	Text = "",
+})
+
+local jobMarker = Instance.new("Attachment")
+jobMarker.Name = "JobMarker"
+jobMarker.Parent = workspace.Terrain
+local jobBB = Instance.new("BillboardGui")
+jobBB.Size = UDim2.fromOffset(110, 52)
+jobBB.AlwaysOnTop = true
+jobBB.LightInfluence = 0
+jobBB.Adornee = jobMarker
+jobBB.Enabled = false
+jobBB.Parent = jobMarker
+textLabel(jobBB, {
+	Size = UDim2.fromScale(1, 0.6),
+	Font = Enum.Font.Antique,
+	TextScaled = true,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextColor3 = COLORS.gold,
+	TextStrokeTransparency = 0.2,
+	Text = "仕事 ▼",
+})
+local jobDist = textLabel(jobBB, {
+	Position = UDim2.fromScale(0, 0.6),
+	Size = UDim2.fromScale(1, 0.4),
+	TextScaled = true,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextStrokeTransparency = 0.2,
+	Text = "",
+})
+
+local function refreshJob()
+	local title = player:GetAttribute("JobTitle")
+	jobPanel.Visible = title ~= nil
+	jobTitle.Text = title or ""
+	jobStep.Text = player:GetAttribute("JobStep") or ""
+	local target = player:GetAttribute("JobTarget")
+	if typeof(target) == "Vector3" then
+		jobMarker.WorldPosition = target + Vector3.new(0, 7, 0)
+		jobBB.Enabled = true
+	else
+		jobBB.Enabled = false
+	end
+end
+player.AttributeChanged:Connect(function(name)
+	if string.sub(name, 1, 3) == "Job" then
+		refreshJob()
+	end
+end)
+refreshJob()
+
+--------------------------------------------------------------------------------
+-- 抗争ラウンドの番付（右上、イベントのバナーの下）
+--------------------------------------------------------------------------------
+local turfPanel = new("Frame", {
+	Name = "TurfPanel",
+	Size = UDim2.fromOffset(250, 30),
+	Position = UDim2.new(1, -262, 0, 146),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.3,
+}, gui)
+corner(turfPanel, 6)
+local turfHead = textLabel(turfPanel, {
+	Name = "TurfHead",
+	Position = UDim2.fromOffset(10, 4),
+	Size = UDim2.fromOffset(230, 22),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 13,
+	TextColor3 = COLORS.gold,
+	Text = "",
+})
+local turfRows = {}
+for i = 1, 3 do
+	turfRows[i] = textLabel(turfPanel, {
+		Name = "TurfRow" .. i,
+		Position = UDim2.fromOffset(10, 6 + i * 22),
+		Size = UDim2.fromOffset(230, 20),
+		TextSize = 13,
+		Text = "",
+		Visible = false,
+	})
+end
+local turfBoard = {}
+local function refreshTurfBoard()
+	local ok, rows = pcall(function()
+		return HttpService:JSONDecode(remotes:GetAttribute("TurfBoard") or "[]")
+	end)
+	turfBoard = (ok and type(rows) == "table") and rows or {}
+	local n = math.min(#turfBoard, 3)
+	for i = 1, 3 do
+		local row = turfBoard[i]
+		local lbl = turfRows[i]
+		lbl.Visible = row ~= nil
+		if row then
+			lbl.Text = string.format("%d. %s  %s   %d pts · %d shops", i, row.kanji, row.name, row.pts, row.shops)
+			local c = row.c or { 255, 255, 255 }
+			lbl.TextColor3 = Color3.fromRGB(c[1], c[2], c[3])
+		end
+	end
+	turfPanel.Size = UDim2.fromOffset(250, 30 + n * 22)
+end
+remotes:GetAttributeChangedSignal("TurfBoard"):Connect(refreshTurfBoard)
+refreshTurfBoard()
+
+local lastJobTick = 0
+RunService.Heartbeat:Connect(function()
+	local t = os.clock()
+	if t - lastJobTick < 0.2 then
+		return
+	end
+	lastJobTick = t
+	local now = workspace:GetServerTimeNow()
+	local ends = remotes:GetAttribute("TurfRoundEnd") or now
+	local left = math.max(0, math.floor(ends - now))
+	turfHead.Text = string.format("TURF ROUND 抗争  %d:%02d", left // 60, left % 60)
+	if jobPanel.Visible then
+		local jl = math.max(0, math.floor((player:GetAttribute("JobEndsAt") or now) - now))
+		jobTimer.Text = string.format("%d:%02d", jl // 60, jl % 60)
+		jobTimer.TextColor3 = jl <= 20 and COLORS.bad or COLORS.white
+	end
+	if jobBB.Enabled then
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			jobDist.Text = string.format("%dm", math.floor((root.Position - jobMarker.WorldPosition).Magnitude))
+		end
+	end
+end)
 
 --------------------------------------------------------------------------------
 -- 走る（Shift / スマホは RUN ボタン / ゲームパッドは左スティック押し込み）

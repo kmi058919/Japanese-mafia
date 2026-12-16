@@ -25,6 +25,10 @@ Config.PISTOL_MIN_RANK = 1
 Config.FAMILIES = {
 	{ name = "Sakurai-gumi", kanji = "桜井組", boss = "桜井", color = Color3.fromRGB(215, 45, 55) },
 	{ name = "Tatsumi-gumi", kanji = "辰巳組", boss = "辰巳", color = Color3.fromRGB(235, 175, 45) },
+	{ name = "Hayase-gumi", kanji = "早瀬組", boss = "早瀬", color = Color3.fromRGB(70, 180, 95) },
+	{ name = "Washio-gumi", kanji = "鷲尾組", boss = "鷲尾", color = Color3.fromRGB(160, 85, 210) },
+	{ name = "Himuro-gumi", kanji = "氷室組", boss = "氷室", color = Color3.fromRGB(225, 228, 235) },
+	{ name = "Owada-gumi", kanji = "大和田組", boss = "大和田", color = Color3.fromRGB(240, 115, 40) },
 }
 -- 敵のNPCの組
 Config.RIVAL = { name = "Kurogane-gumi", kanji = "黒鉄組", boss = "黒鉄", color = Color3.fromRGB(70, 150, 235) }
@@ -86,15 +90,35 @@ Config.Ranks = {
 --------------------------------------------------------------------------------
 -- 店（fee = 1分あたりの用心棒代）
 --------------------------------------------------------------------------------
+-- home = true は「地元の店」（事務所の前。その組しか取れない・奪われない）
+-- それ以外は激戦区の店（宣戦布告して奪い合う）。grade = 抗争ラウンドの点数（1分あたり）
 Config.ShopTypes = {
-	RamenStall = { name = "Ramen Stall", kanji = "屋台ラーメン", fee = 80, minRank = 1, thugs = 1 },
-	YakitoriStall = { name = "Yakitori Stall", kanji = "焼き鳥", fee = 50, minRank = 1, thugs = 1 },
-	Izakaya = { name = "Izakaya", kanji = "居酒屋", fee = 150, minRank = 2, thugs = 2 },
+	TakoyakiStall = { name = "Takoyaki Stall", kanji = "たこ焼き", fee = 50, minRank = 1, thugs = 1, home = true },
+	YakisobaStall = { name = "Yakisoba Stall", kanji = "焼きそば", fee = 40, minRank = 1, thugs = 1, home = true },
+	RamenStall = { name = "Ramen Stall", kanji = "屋台ラーメン", fee = 90, minRank = 1, thugs = 1, grade = 2 },
+	YakitoriStall = { name = "Yakitori Stall", kanji = "焼き鳥", fee = 70, minRank = 1, thugs = 1, grade = 1 },
+	OdenStall = { name = "Oden Stall", kanji = "おでん", fee = 70, minRank = 1, thugs = 2, grade = 1 },
+	Izakaya = { name = "Izakaya", kanji = "居酒屋", fee = 150, minRank = 2, thugs = 2, grade = 3 },
 }
 -- 用心棒代は何分ぶんまで貯まるか（取りに行かないと止まる）
 Config.FEE_CAP_MINUTES = 10
--- 他のプレイヤーの縄張りを奪うのにかかる長押し時間（秒）
-Config.TAKEOVER_HOLD = 4
+
+--------------------------------------------------------------------------------
+-- 激戦区の抗争（他の組の店を奪うには宣戦布告が要る）
+--------------------------------------------------------------------------------
+Config.WAR_WARNING = 60 -- 宣戦布告から攻め始められるまで（秒）。持ち主が戻って守る時間
+Config.WAR_WINDOW = 120 -- 攻めていられる時間（秒）。この間に奪えなければ守り切ったことになる
+Config.WAR_CAPTURE = 20 -- 店の近くに居続けて奪い取るまでの時間（秒）。守る側が近くにいると止まる
+Config.WAR_RADIUS = 14 -- 「店の近く」の距離
+Config.WAR_DECLARE_HOLD = 1.5 -- 宣戦布告の長押し
+Config.PROTECT_AFTER_TAKEOVER = 600 -- 奪われた店はしばらく誰も攻められない（秒）
+Config.PROTECT_AFTER_DEFENSE = 300 -- 守り切った店も少しの間は攻められない（秒）
+Config.RETAKE_LOCK = 900 -- 奪われた人は同じ店をこの間は奪い返せない（秒）
+Config.CUSTODY_TIME = 1800 -- 持ち主が抜けた店は「預かり」になり、この間は誰も取れない（秒）。戻れば返ってくる
+-- 抗争ラウンド：激戦区の店を持っていた時間 × 店の格で点数。区切りごとに上位の組に賞金
+Config.TURF_ROUND = 3600
+Config.WAR_DEFEND_REWARD = 800 -- 守り切った時のごほうび（階級の倍率がかかる）
+Config.TURF_ROUND_PRIZES = { 6000, 3000, 1500 }
 
 --------------------------------------------------------------------------------
 -- 武器
@@ -263,11 +287,25 @@ Config.Catalogs = {
 --------------------------------------------------------------------------------
 Config.NPC = {
 	Thug = { hp = 45, damage = 6, cooldown = 1.3, speed = 13, aggro = 22, leash = 45, reward = 150 },
+	-- 事務所の前の屋台に居座るチンピラ（近づいた時だけ）
+	HomeThug = { hp = 45, damage = 6, cooldown = 1.3, speed = 13, aggro = 9, leash = 24, reward = 150 },
 	Guard = { hp = 70, damage = 8, cooldown = 1.2, speed = 14, aggro = 30, leash = 55, reward = 250 },
 	Raider = { hp = 60, damage = 7, cooldown = 1.2, speed = 15, aggro = 14, leash = 999, reward = 300 },
 	-- 子分（自分についてきて一緒に戦う）
 	Henchman = { hp = 90, damage = 7, cooldown = 1.1, speed = 18, aggro = 16, leash = 40, reward = 120 },
+	-- 依頼の取り立てで、払わずに逆らってくる男
+	Debtor = { hp = 55, damage = 6, cooldown = 1.2, speed = 15, aggro = 10, leash = 70, reward = 0 },
 }
+-- 依頼（駅前の仲介屋から受ける自分だけの仕事。縄張りがなくても稼げる）
+-- reward は階級の倍率がかかる。time = 制限時間（秒）
+Config.Jobs = {
+	Courier = { title = "Courier 運び屋", reward = 650, time = 120 },
+	Collect = { title = "Debt collection 取り立て", reward = 850, time = 150, payChance = 0.5 },
+	Patrol = { title = "Patrol 見回り", reward = 500, time = 120, stops = 3, radius = 7 },
+}
+Config.JOB_COOLDOWN = 12 -- 次の依頼を受けられるまで（秒）
+Config.DEBTOR_NAMES = { "田中", "佐々木", "山口", "小林", "吉田", "松井", "大野", "石川" }
+
 Config.HENCHMAN_COST = 2500 -- 1人雇う値段
 Config.HENCHMAN_MAX = { 0, 1, 2, 3, 3 } -- 階級ごとの最大人数（見習いは0）
 Config.HENCHMAN_RESPAWN = 30 -- やられた子分が事務所に戻ってくるまで（秒）
@@ -395,6 +433,7 @@ Config.Events = {
 		title = "KUROGANE ATTACK",
 		desc = "The Kurogane-gumi are coming for %s's turf: %s!",
 		time = 100, -- この時間で引き上げる
+		warning = 15, -- 予告してから来るまで（秒）
 		raiders = 3,
 		hold = 12, -- 店の前にこの秒数いられると縄張りを取られる
 		reward = 800,
@@ -422,6 +461,48 @@ Config.Text = {
 	turfTaken = "%s is now your turf!",
 	turfLost = "%s was taken by %s!",
 	noTurf = "No one's turf",
+	declareWar = "Declare war",
+	homeTag = "HOME",
+	homeStatus = "Home turf of %s",
+	homeClosed = "準備中  CLOSED",
+	homeOnly = "That's %s's home turf. Only they can run it.",
+	warDeclared = "You declared war on %s's %s! The attack starts in %ds.",
+	warIncoming = "%s (%s) declared war on your %s! They attack in %ds. Get back and hold it!",
+	warIncomingAlly = "Your sworn brother %s's %s is under a war declaration!",
+	warNews = "%s declared war over %s!",
+	warOpenAttacker = "War at %s! Stay near the shop for %ds to take it.",
+	warOpenDefender = "War at %s! Stand by your shop to stop them.",
+	warDefended = "You held %s! +¥%s",
+	warFailed = "The attack on %s failed.",
+	warStatusWarn = "WAR DECLARED  %s",
+	warStatusOpen = "WAR  %d%%  ·  %s",
+	protectStatus = "PROTECTED  %s",
+	protectedFor = "%s is protected for %s.",
+	retakeLock = "You can't retake %s for %s.",
+	oneWar = "You're already fighting a war.",
+	custodyStatus = "HELD (owner away)  %s",
+	custodyBack = "%s was kept for you while you were away.",
+	roundOver = "Turf round over! Top family: %s",
+	takeJob = "Take a job",
+	brokerName = "仲介屋 Broker",
+	jobBusy = "You're on a job. Talk again to drop it.",
+	jobDropped = "Job dropped.",
+	jobWait = "No work right now. Come back in %ds.",
+	jobStart = "Job: %s. Follow the marker!",
+	jobDone = "Job done! +¥%s",
+	jobFailed = "Job failed: %s",
+	jobTimeUp = "time's up",
+	jobDied = "you went down",
+	pickUp = "Pick up the package",
+	handOver = "Hand over the package",
+	collectDebt = "Collect the debt",
+	stepPickUp = "Pick up the package",
+	stepDeliver = "Deliver the package (don't go down!)",
+	stepCollect = "Find %s and collect the debt",
+	stepFight = "%s won't pay. Rough him up!",
+	stepPatrol = "Walk the beat: stop %d of %d",
+	debtorPaid = "%s paid up.",
+	roundPrize = "Turf round #%d place! +¥%s",
 	thugsFirst = "Beat the thugs first.",
 	rankTooLow = "You need to be %s for this.",
 	notEnoughMoney = "Not enough money.",

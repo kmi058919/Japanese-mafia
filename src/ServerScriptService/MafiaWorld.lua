@@ -41,6 +41,16 @@ local PLAZA_LM_X = 8 -- シネマビルの真ん中
 local PLAZA_LM_W = 44
 local SOUTH_BACK_D = 30 -- 広場の南の建物の奥行き
 local ALLEY_HALF = 6
+-- 事務所の土地（side = -1 は西側, 1 は東側。zc = 土地の真ん中。並びの順に新しく来た人へ渡す）
+local LOT_HALF = 16
+local PLOT_SPECS = {
+	{ side = -1, zc = -36 },
+	{ side = 1, zc = -36 },
+	{ side = -1, zc = -88 },
+	{ side = 1, zc = -68 },
+	{ side = -1, zc = -140 },
+	{ side = -1, zc = -192 },
+}
 local GROUND_FLOOR = 10 -- 1階の高さ
 local FLOOR = 8 -- 2階より上の1階ぶんの高さ
 
@@ -3933,6 +3943,29 @@ local function buildStall(origin, kanji, kind)
 	end
 	if kind == "ramen" then
 		deco(cylinder(m, 1, 1.3, L(-1.8, 3.7, 0.3) * UPRIGHT, Color3.fromRGB(180, 180, 185), Enum.Material.Metal))
+	elseif kind == "oden" then
+		-- 仕切りのある四角い鍋
+		deco(box(m, Vector3.new(2.8, 0.6, 1.2), L(-0.6, 3.5, 0.3), Color3.fromRGB(170, 170, 176), Enum.Material.Metal))
+		for i = 0, 3 do
+			deco(box(m, Vector3.new(0.5, 0.1, 0.9), L(-1.6 + i * 0.68, 3.82, 0.3), Color3.fromRGB(196, 150, 90)))
+		end
+	elseif kind == "takoyaki" then
+		-- 丸い穴の並んだ鉄板（たこ焼き）
+		deco(box(m, Vector3.new(2.6, 0.3, 1.1), L(1, 3.35, 0.3), C.ink, Enum.Material.Metal))
+		for ix = 0, 3 do
+			for iz = 0, 1 do
+				local ball = deco(
+					box(
+						m,
+						Vector3.new(0.42, 0.42, 0.42),
+						L(0.1 + ix * 0.6, 3.62, 0.05 + iz * 0.5),
+						Color3.fromRGB(190, 120, 50)
+					)
+				)
+				ball.Shape = Enum.PartType.Ball
+			end
+		end
+		neon(m, Vector3.new(2.4, 0.06, 0.9), L(1, 3.2, 0.3), Color3.fromRGB(255, 110, 30))
 	else
 		deco(box(m, Vector3.new(2.4, 0.4, 0.8), L(1.2, 3.4, 0.3), C.ink, Enum.Material.Metal))
 		neon(m, Vector3.new(2.2, 0.08, 0.6), L(1.2, 3.62, 0.3), Color3.fromRGB(255, 110, 30))
@@ -4183,10 +4216,44 @@ function World.buildEmptyLot(origin)
 	local function L(x, y, z)
 		return origin * CFrame.new(x, y, z)
 	end
-	for _, s in ipairs({ -1, 1 }) do
-		deco(box(m, Vector3.new(0.3, 4, 0.3), L(s * 2.6, 2, 3), C.darkWood, Enum.Material.Wood))
+	-- 持ち主のいない土地はコインパーキング（白線・輪止め・精算機・P の看板）
+	local white = Color3.fromRGB(226, 226, 220)
+	for i = -2, 2 do
+		local ln = deco(box(m, Vector3.new(0.25, 0.04, 11), L(i * 6.4, 0.22, 9.5), white, Enum.Material.Concrete))
+		ln.Transparency = 0.15
 	end
-	local board = deco(box(m, Vector3.new(6, 3, 0.2), L(0, 4, 3), C.cream, Enum.Material.SmoothPlastic))
+	deco(box(m, Vector3.new(25.6, 0.04, 0.25), L(0, 0.22, 15), white, Enum.Material.Concrete))
+	for i = -2, 1 do
+		deco(box(m, Vector3.new(2.2, 0.3, 0.5), L(i * 6.4 + 3.2, 0.35, 13.8), Color3.fromRGB(230, 200, 40)))
+	end
+	-- 精算機
+	box(m, Vector3.new(1.2, 3.4, 0.9), L(-14, 1.9, 4), Color3.fromRGB(210, 214, 220), Enum.Material.Metal, "PayMachine")
+	neon(m, Vector3.new(0.8, 0.6, 0.05), L(-14, 2.9, 3.53), Color3.fromRGB(120, 220, 140))
+	-- P の看板（夜でも見える）
+	deco(box(m, Vector3.new(0.3, 7, 0.3), L(14, 3.5, 1), C.steel, Enum.Material.Metal))
+	local pSign =
+		box(m, Vector3.new(2.6, 2.6, 0.3), L(14, 7.8, 1), Color3.fromRGB(30, 80, 180), Enum.Material.SmoothPlastic)
+	deco(pSign)
+	label(
+		pSign,
+		Enum.NormalId.Front,
+		"P",
+		Color3.new(1, 1, 1),
+		{ lit = true, strokeT = 1, font = Enum.Font.GothamBlack }
+	)
+	label(
+		pSign,
+		Enum.NormalId.Back,
+		"P",
+		Color3.new(1, 1, 1),
+		{ lit = true, strokeT = 1, font = Enum.Font.GothamBlack }
+	)
+	light(pSign, 12, 0.8, Color3.fromRGB(150, 190, 255))
+	-- 小さな「事務所用地」の立て札（新しく来た組がここに入る）
+	for _, s in ipairs({ -1, 1 }) do
+		deco(box(m, Vector3.new(0.2, 3, 0.2), L(s * 1.6, 1.5, 1), C.darkWood, Enum.Material.Wood))
+	end
+	local board = deco(box(m, Vector3.new(3.8, 1.8, 0.15), L(0, 2.6, 1), C.cream, Enum.Material.SmoothPlastic))
 	label(board, Enum.NormalId.Front, "空き物件\nFOR RENT", C.ink, { lit = true, strokeT = 1 })
 	return { model = m }
 end
@@ -4574,7 +4641,7 @@ local function buildStreetDressing()
 		)
 	end
 	-- 自販機（光の点として大事）
-	vendingMachine(Vector3.new(FRONT, 0.5, -64), Vector3.new(-1, 0, 0))
+	vendingMachine(Vector3.new(FRONT, 0.5, -96), Vector3.new(-1, 0, 0))
 	vendingMachine(Vector3.new(-FRONT, 0.5, -114), Vector3.new(1, 0, 0))
 	vendingMachine(Vector3.new(40, 0.3, ALLEY_Z + ALLEY_HALF), Vector3.new(0, 0, -1))
 	-- 水たまり（雨上がり）
@@ -4717,14 +4784,14 @@ local function buildStreetPoles()
 	local x = ROAD + 0.8
 	local west, east = {}, {}
 	local plan = {
-		{ -1, -30, { sign = "歓楽町一丁目", road = "noParking" } },
-		{ -1, -66, { transformer = true } },
-		{ -1, -102, { sign = "歓楽町一丁目" } },
+		{ -1, -16, { sign = "歓楽町一丁目", road = "noParking" } },
+		{ -1, -62, { transformer = true } },
+		{ -1, -110, { sign = "歓楽町一丁目" } },
 		{ -1, -140, { transformer = true, road = "speed" } },
 		{ -1, -174, {} },
 		{ -1, -212, { transformer = true, sign = "歓楽町二丁目" } },
 		{ 1, -40, { transformer = true } },
-		{ 1, -78, { road = "speed" } },
+		{ 1, -68, { road = "speed" } },
 		{ 1, -116, { transformer = true, sign = "歓楽町一丁目" } },
 		{ 1, -154, {} },
 		{ 1, -196, { transformer = true, road = "noParking" } },
@@ -4758,7 +4825,7 @@ local function buildStreetPoles()
 			end
 		end
 	end
-	trashBin(Vector3.new(FRONT - 1.2, 0.5, -60))
+	trashBin(Vector3.new(FRONT - 1.2, 0.5, -92))
 	trashBin(Vector3.new(-FRONT + 1.2, 0.5, -118))
 	trashBin(Vector3.new(-FRONT + 1.2, 0.5, -170))
 end
@@ -5265,11 +5332,15 @@ function World.build()
 
 	-- 通りの建物（西側）
 	-- （端の建物は、空き地や路地から見える横の面にも汚れや配管を付ける）
-	buildRow(-1, 0, -42, "side", "side")
-	buildRow(-1, -78, -132, "side", "side")
-	buildRow(-1, -168, SOUTH_END, "side", "side")
+	-- 建物の列は事務所の土地のあいだに建てる
+	buildRow(-1, 0, -20, "side", "side")
+	buildRow(-1, -52, -72, "side", "side")
+	buildRow(-1, -104, -124, "side", "side")
+	buildRow(-1, -156, -176, "side", "side")
+	buildRow(-1, -208, SOUTH_END, "side", "side")
 	-- 通りの建物（東側）
-	buildRow(1, 0, ALLEY_Z + ALLEY_HALF, "side", "alley", "hotel") -- 駅側の入口は新しいホテル（古い街との対比）
+	buildRow(1, 0, -20, "side", "side", "hotel") -- 駅側の入口は新しいホテル（古い街との対比）
+	buildRow(1, -84, ALLEY_Z + ALLEY_HALF, "side", "alley")
 	buildRow(1, ALLEY_Z - ALLEY_HALF, -130, "alley", nil)
 	buildRow(1, -150, -172, nil, "side")
 	buildRow(1, -208, SOUTH_END, "side", "side")
@@ -5292,24 +5363,28 @@ function World.build()
 	end
 
 	----------------------------------------------------------------------------
-	-- 事務所の土地（西側に2つ）
+	-- 事務所の土地（西に4つ・東に2つ）
 	----------------------------------------------------------------------------
 	local plots = {}
-	for i, zc in ipairs({ -60, -150 }) do
+	for i, spec in ipairs(PLOT_SPECS) do
+		local side, zc = spec.side, spec.zc
+		local backX = side == -1 and WEST_BACK or EAST_BACK
 		box(
 			map,
-			Vector3.new(-FRONT - WEST_BACK, 0.2, 36),
-			CFrame.new((WEST_BACK - FRONT) / 2, 0.1, zc),
+			Vector3.new(math.abs(backX - side * FRONT), 0.2, LOT_HALF * 2),
+			CFrame.new((backX + side * FRONT) / 2, 0.1, zc),
 			C.lot,
 			Enum.Material.Concrete,
 			"Lot" .. i
 		)
+		local xs = { side * FRONT, backX }
 		plots[i] = {
 			index = i,
-			origin = CFrame.new(-FRONT - 6, 0, zc) * CFrame.Angles(0, -math.pi / 2, 0),
-			lotMin = Vector3.new(WEST_BACK, -10, zc - 18),
-			lotMax = Vector3.new(-FRONT, 100, zc + 18),
-			streetPoint = Vector3.new(-3, 0, zc),
+			side = side,
+			origin = CFrame.new(side * (FRONT + 6), 0, zc) * CFrame.Angles(0, side * math.pi / 2, 0),
+			lotMin = Vector3.new(math.min(xs[1], xs[2]), -10, zc - LOT_HALF),
+			lotMax = Vector3.new(math.max(xs[1], xs[2]), 100, zc + LOT_HALF),
+			streetPoint = Vector3.new(side * 3, 0, zc),
 			family = Config.FAMILIES[i],
 		}
 	end
@@ -5349,17 +5424,34 @@ function World.build()
 			},
 		})
 	end
-	-- 東の歩道の屋台ラーメン（客側 = 通り = -X）
-	addStall("ramen1", "RamenStall", CFrame.new(FRONT - 2.2, 0.5, -30) * CFrame.Angles(0, math.pi / 2, 0), "ramen")
-	-- 西の歩道の焼き鳥（客側 = +X）
+	-- 地元の店：事務所の前の歩道に2軒ずつ。その事務所の組しか縄張りにできない
+	for i, spec in ipairs(PLOT_SPECS) do
+		local side, zc = spec.side, spec.zc
+		local facing = CFrame.Angles(0, side * math.pi / 2, 0) -- 客側 = 通り
+		for k, pair in ipairs({ { -10, "TakoyakiStall", "takoyaki" }, { 10, "YakisobaStall", "yakitori" } }) do
+			addStall(
+				"home" .. i .. (k == 1 and "a" or "b"),
+				pair[2],
+				CFrame.new(side * (FRONT - 2.2), 0.5, zc + pair[1]) * facing,
+				pair[3]
+			)
+			shops[#shops].home = i
+		end
+	end
+	-- ここから下は激戦区（歓楽町の真ん中・懐かし横丁のまわり。宣戦布告して奪い合う）
+	-- 東の歩道の屋台ラーメン（路地と居酒屋のあいだ。客側 = 通り = -X）
+	addStall("ramen1", "RamenStall", CFrame.new(FRONT - 2.2, 0.5, -123) * CFrame.Angles(0, math.pi / 2, 0), "ramen")
+	-- 東の歩道の焼き鳥（居酒屋の南）
 	addStall(
 		"yakitori",
 		"YakitoriStall",
-		CFrame.new(-FRONT + 2.2, 0.5, -95) * CFrame.Angles(0, -math.pi / 2, 0),
+		CFrame.new(FRONT - 2.2, 0.5, -161) * CFrame.Angles(0, math.pi / 2, 0),
 		"yakitori"
 	)
 	-- 路地の屋台ラーメン（客側 = 路地の真ん中 = +Z）
 	addStall("ramen2", "RamenStall", CFrame.new(50, 0.3, ALLEY_Z - 3.6) * CFrame.Angles(0, math.pi, 0), "ramen")
+	-- 南の広場（金星街）のおでん（西のすみ。客側 = 広場の真ん中 = +X）
+	addStall("oden", "OdenStall", CFrame.new(-28, 0.3, -249) * CFrame.Angles(0, -math.pi / 2, 0), "oden")
 
 	-- 居酒屋（東側の建物 z -130〜-150）
 	do
@@ -5510,6 +5602,48 @@ function World.build()
 		)
 	end
 
+	----------------------------------------------------------------------------
+	-- 仲介屋の机（駅前広場の西のすみ。街の「依頼」を受ける所）
+	----------------------------------------------------------------------------
+	local brokerCF = CFrame.new(-27, 0.3, 9) * CFrame.Angles(0, -math.pi / 2, 0) -- 通り（+X）の方を向く
+	do
+		local m = Instance.new("Model")
+		m.Name = "BrokerDesk"
+		m.Parent = map
+		local function L(x, y, z)
+			return brokerCF * CFrame.new(x, y, z)
+		end
+		box(m, Vector3.new(4.2, 2.6, 1.8), L(0, 1.3, -2.4), C.darkWood, Enum.Material.Wood, "BrokerTable")
+		deco(box(m, Vector3.new(4.4, 0.15, 2), L(0, 2.65, -2.4), Color3.fromRGB(90, 30, 30), Enum.Material.Fabric))
+		-- 立て看板
+		for _, x in ipairs({ -3.4, -1.6 }) do
+			deco(box(m, Vector3.new(0.2, 5, 0.2), L(x, 2.5, -1.2), C.darkWood, Enum.Material.Wood))
+		end
+		local board =
+			deco(box(m, Vector3.new(2.2, 3.2, 0.15), L(-2.5, 3.6, -1.3), C.cream, Enum.Material.SmoothPlastic))
+		label(board, Enum.NormalId.Front, "よろず\n仕事\nJOBS", C.ink, { lit = true, strokeT = 1 })
+		label(board, Enum.NormalId.Back, "よろず\n仕事\nJOBS", C.ink, { lit = true, strokeT = 1 })
+		local lan = deco(cylinder(m, 1.4, 1.1, L(1.8, 3.4, -2.4) * UPRIGHT, C.lantern, Enum.Material.Neon))
+		light(lan, 14, 1.2, Color3.fromRGB(255, 150, 90))
+	end
+
+	-- 依頼で行く場所（歩道・路地・南の広場。事務所の土地の前と店の前は避ける）
+	local jobSpots = {
+		Vector3.new(-10, 0.5, -62),
+		Vector3.new(-10, 0.5, -114),
+		Vector3.new(-10, 0.5, -166),
+		Vector3.new(-10, 0.5, -214),
+		Vector3.new(10, 0.5, -10),
+		Vector3.new(10, 0.5, -94),
+		Vector3.new(10, 0.5, -142),
+		Vector3.new(10, 0.5, -214),
+		Vector3.new(28, 0.3, ALLEY_Z),
+		Vector3.new(62, 0.3, ALLEY_Z),
+		Vector3.new(-14, 0.3, -232),
+		Vector3.new(30, 0.3, -246),
+		Vector3.new(2, 0.3, -262),
+	}
+
 	buildLandmarks()
 	buildAlleyClutter()
 	buildStreetPoles()
@@ -5524,6 +5658,8 @@ function World.build()
 		raidSpawn = Vector3.new(0, 0, SOUTH_END + 6),
 		antique = { promptPart = antiqueCounter, labelPart = antiqueLabel },
 		merchantCF = CFrame.new(82, 0.3, ALLEY_Z + 3) * CFrame.Angles(0, math.pi / 2, 0),
+		brokerCF = brokerCF,
+		jobSpots = jobSpots,
 	}
 end
 

@@ -168,6 +168,31 @@ function Looks.outfit(role: string, opts: { [string]: any }?): Outfit
 			hatColor = Color3.fromRGB(70, 55, 40),
 			glasses = "shades",
 		}
+	elseif role == "Debtor" then
+		-- 借金のある男（くたびれた灰色のスーツ・ゆるんだネクタイ）
+		return {
+			skin = skin,
+			style = "suit",
+			top = pick({ Color3.fromRGB(96, 96, 100), Color3.fromRGB(84, 80, 72), Color3.fromRGB(70, 76, 90) }),
+			shirt = Color3.fromRGB(214, 210, 196),
+			tie = pick({ Color3.fromRGB(120, 40, 40), Color3.fromRGB(40, 60, 110) }),
+			legs = Color3.fromRGB(60, 60, 64),
+			hair = pick({ "slick", "shaved" }),
+			hairColor = Color3.fromRGB(40, 36, 32),
+			glasses = chance(0.5) and "tint" or nil,
+		}
+	elseif role == "Broker" then
+		-- 仲介屋（街の仕事を回す男）：着物に羽織、色付き眼鏡
+		return {
+			skin = skin,
+			style = "kimono",
+			top = Color3.fromRGB(46, 40, 52),
+			legs = Color3.fromRGB(30, 28, 34),
+			accent = Color3.fromRGB(150, 120, 60),
+			hair = "slick",
+			hairColor = Color3.fromRGB(120, 120, 124),
+			glasses = "tint",
+		}
 	elseif role == "Henchman" then
 		-- 子分：育てるほど見た目が良くなる（ジャージ → アロハ → 組のスーツ）
 		local tier = o.tier or 1

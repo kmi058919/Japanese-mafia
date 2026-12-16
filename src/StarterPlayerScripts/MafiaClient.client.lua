@@ -2168,6 +2168,171 @@ player:GetAttributeChangedSignal("Henchmen"):Connect(renderHench)
 renderHench()
 
 --------------------------------------------------------------------------------
+-- 依頼（左の小さなパネル＋行き先の目印）
+--------------------------------------------------------------------------------
+local jobPanel = new("Frame", {
+	Name = "JobPanel",
+	Size = UDim2.fromOffset(290, 62),
+	Position = UDim2.new(0, 12, 0.26, 166),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.2,
+	Visible = false,
+}, gui)
+corner(jobPanel, 6)
+new("Frame", { Size = UDim2.new(0, 4, 1, 0), BackgroundColor3 = COLORS.gold, BorderSizePixel = 0 }, jobPanel)
+local jobTitle = textLabel(jobPanel, {
+	Position = UDim2.fromOffset(14, 4),
+	Size = UDim2.fromOffset(210, 22),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 15,
+	TextColor3 = COLORS.gold,
+	Text = "",
+})
+local jobTimer = textLabel(jobPanel, {
+	Position = UDim2.fromOffset(220, 4),
+	Size = UDim2.fromOffset(60, 22),
+	TextSize = 15,
+	TextXAlignment = Enum.TextXAlignment.Right,
+	Text = "",
+})
+local jobStep = textLabel(jobPanel, {
+	Name = "JobStep",
+	Position = UDim2.fromOffset(14, 26),
+	Size = UDim2.fromOffset(268, 32),
+	Font = Enum.Font.Gotham,
+	TextSize = 13,
+	TextWrapped = true,
+	TextYAlignment = Enum.TextYAlignment.Top,
+	TextColor3 = Color3.fromRGB(220, 220, 220),
+	Text = "",
+})
+
+local jobMarker = Instance.new("Attachment")
+jobMarker.Name = "JobMarker"
+jobMarker.Parent = workspace.Terrain
+local jobBB = Instance.new("BillboardGui")
+jobBB.Size = UDim2.fromOffset(110, 52)
+jobBB.AlwaysOnTop = true
+jobBB.LightInfluence = 0
+jobBB.Adornee = jobMarker
+jobBB.Enabled = false
+jobBB.Parent = jobMarker
+textLabel(jobBB, {
+	Size = UDim2.fromScale(1, 0.6),
+	Font = Enum.Font.Antique,
+	TextScaled = true,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextColor3 = COLORS.gold,
+	TextStrokeTransparency = 0.2,
+	Text = "仕事 ▼",
+})
+local jobDist = textLabel(jobBB, {
+	Position = UDim2.fromScale(0, 0.6),
+	Size = UDim2.fromScale(1, 0.4),
+	TextScaled = true,
+	TextXAlignment = Enum.TextXAlignment.Center,
+	TextStrokeTransparency = 0.2,
+	Text = "",
+})
+
+local function refreshJob()
+	local title = player:GetAttribute("JobTitle")
+	jobPanel.Visible = title ~= nil
+	jobTitle.Text = title or ""
+	jobStep.Text = player:GetAttribute("JobStep") or ""
+	local target = player:GetAttribute("JobTarget")
+	if typeof(target) == "Vector3" then
+		jobMarker.WorldPosition = target + Vector3.new(0, 7, 0)
+		jobBB.Enabled = true
+	else
+		jobBB.Enabled = false
+	end
+end
+player.AttributeChanged:Connect(function(name)
+	if string.sub(name, 1, 3) == "Job" then
+		refreshJob()
+	end
+end)
+refreshJob()
+
+--------------------------------------------------------------------------------
+-- 抗争ラウンドの番付（右上、イベントのバナーの下）
+--------------------------------------------------------------------------------
+local turfPanel = new("Frame", {
+	Name = "TurfPanel",
+	Size = UDim2.fromOffset(250, 30),
+	Position = UDim2.new(1, -262, 0, 146),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.3,
+}, gui)
+corner(turfPanel, 6)
+local turfHead = textLabel(turfPanel, {
+	Name = "TurfHead",
+	Position = UDim2.fromOffset(10, 4),
+	Size = UDim2.fromOffset(230, 22),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 13,
+	TextColor3 = COLORS.gold,
+	Text = "",
+})
+local turfRows = {}
+for i = 1, 3 do
+	turfRows[i] = textLabel(turfPanel, {
+		Name = "TurfRow" .. i,
+		Position = UDim2.fromOffset(10, 6 + i * 22),
+		Size = UDim2.fromOffset(230, 20),
+		TextSize = 13,
+		Text = "",
+		Visible = false,
+	})
+end
+local turfBoard = {}
+local function refreshTurfBoard()
+	local ok, rows = pcall(function()
+		return HttpService:JSONDecode(remotes:GetAttribute("TurfBoard") or "[]")
+	end)
+	turfBoard = (ok and type(rows) == "table") and rows or {}
+	local n = math.min(#turfBoard, 3)
+	for i = 1, 3 do
+		local row = turfBoard[i]
+		local lbl = turfRows[i]
+		lbl.Visible = row ~= nil
+		if row then
+			lbl.Text = string.format("%d. %s  %s   %d pts · %d shops", i, row.kanji, row.name, row.pts, row.shops)
+			local c = row.c or { 255, 255, 255 }
+			lbl.TextColor3 = Color3.fromRGB(c[1], c[2], c[3])
+		end
+	end
+	turfPanel.Size = UDim2.fromOffset(250, 30 + n * 22)
+end
+remotes:GetAttributeChangedSignal("TurfBoard"):Connect(refreshTurfBoard)
+refreshTurfBoard()
+
+local lastJobTick = 0
+RunService.Heartbeat:Connect(function()
+	local t = os.clock()
+	if t - lastJobTick < 0.2 then
+		return
+	end
+	lastJobTick = t
+	local now = workspace:GetServerTimeNow()
+	local ends = remotes:GetAttribute("TurfRoundEnd") or now
+	local left = math.max(0, math.floor(ends - now))
+	turfHead.Text = string.format("TURF ROUND 抗争  %d:%02d", left // 60, left % 60)
+	if jobPanel.Visible then
+		local jl = math.max(0, math.floor((player:GetAttribute("JobEndsAt") or now) - now))
+		jobTimer.Text = string.format("%d:%02d", jl // 60, jl % 60)
+		jobTimer.TextColor3 = jl <= 20 and COLORS.bad or COLORS.white
+	end
+	if jobBB.Enabled then
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			jobDist.Text = string.format("%dm", math.floor((root.Position - jobMarker.WorldPosition).Magnitude))
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
 -- 走る（Shift / スマホは RUN ボタン / ゲームパッドは左スティック押し込み）
 -- 速さはサーバーが決める（金を担いでいる間は走れない）
 --------------------------------------------------------------------------------

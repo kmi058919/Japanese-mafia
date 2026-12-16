@@ -43,7 +43,13 @@ print("  kobun dist to owner", (h1:GetPivot().Position - a.Character:GetPivot().
 check((h1:GetPivot().Position - a.Character:GetPivot().Position).Magnitude < 9, "kobun follows")
 -- fights thugs near owner
 local th
-for _, m in ipairs(workspace.NPCs:GetChildren()) do if m.Humanoid.DisplayName == "チンピラ" and m.Humanoid.Health > 0 then th = m end end
+local thd
+for _, m in ipairs(workspace.NPCs:GetChildren()) do
+	if m.Humanoid.DisplayName == "チンピラ" and m.Humanoid.Health > 0 then
+		local d = (m:GetPivot().Position - Vector3.new(-6.3, 0, -46)).Magnitude -- 自分の地元の屋台のチンピラ
+		if not thd or d < thd then th, thd = m, d end
+	end
+end
 print("  thug at", th:GetPivot().Position)
 tp(a, th:GetPivot().Position + Vector3.new(5, -3, 0))
 local hp0 = th.Humanoid.Health
@@ -51,7 +57,7 @@ for i = 1, 40 do __run(0.5) a.Character.Humanoid.Health = 100 if th.Humanoid.Hea
 check(th.Humanoid.Health < hp0, "kobun hurts thug (" .. hp0 .. "->" .. th.Humanoid.Health .. ")")
 -- pvp: Bob can hit Alice's kobun in the street, Alice's kobun defends
 __equip(b, "Fists")
-tp(a, Vector3.new(0, 0, -60)); __run(4)
+tp(a, Vector3.new(0, 0, -76)); __run(6) -- 屋台のチンピラが届かない所
 h1 = hench(a)[1]
 tp(b, h1:GetPivot().Position + Vector3.new(2, -3, 0))
 local hh = h1.Humanoid.Health

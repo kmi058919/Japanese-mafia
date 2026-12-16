@@ -764,10 +764,11 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 -- 決まった場所に決まった数の NPC を置き続ける（倒されたら時間で復活）
-local function newSlots(count, role, cfs, display, respawn)
+local function newSlots(count, role, cfs, display, respawn, stats)
 	return {
 		count = count,
 		role = role,
+		stats = stats,
 		cfs = cfs,
 		display = display,
 		respawn = respawn,
@@ -786,6 +787,14 @@ local function slotsAlive(g)
 	end
 	return n
 end
+-- いるNPCを消して、出てこないようにする
+local function clearSlots(g)
+	g.active = false
+	for i, npc in pairs(g.npcs) do
+		removeNPC(npc)
+		g.npcs[i] = nil
+	end
+end
 local function tickSlots(g)
 	if not g.active then
 		return
@@ -798,6 +807,7 @@ local function tickSlots(g)
 				local cf = g.cfs[(i - 1) % #g.cfs + 1]
 				local npc = spawnNPC(g.role, cf, {
 					display = g.display,
+					stats = g.stats,
 					onDied = function()
 						g.npcs[i] = nil
 						g.respawnAt[i] = os.clock() + g.respawn
@@ -1717,10 +1727,95 @@ end
 -- 店と縄張り
 --------------------------------------------------------------------------------
 local shops = {}
+local tickTurfRound
+-- 抗争ラウンドの点数（[player] = 点）と終わる時刻
+local turfRound = { points = {}, endsAt = os.clock() + Config.TURF_ROUND }
+
+local GREY = Color3.fromRGB(170, 170, 170)
+local WAR_RED = Color3.fromRGB(255, 90, 80)
+local function mmss(sec)
+	sec = math.max(0, math.ceil(sec))
+	return string.format("%d:%02d", math.floor(sec / 60), sec % 60)
+end
+
+-- 地元の店ならその土地（事務所）を返す
+local function homePlotOf(s)
+	return s.home and plots[s.home] or nil
+end
+
+-- 長押しの表示・誰に見せるかを今の状態に合わせる
+local function refreshClaim(s)
+	local pp = s.claimPrompt
+	pp:SetAttribute("HideForUserId", 0)
+	pp:SetAttribute("HideForAllyOf", 0)
+	pp.ActionText = Text.claim
+	pp.HoldDuration = 1.5
+	local plot = homePlotOf(s)
+	if plot then
+		-- 地元の店：その事務所の持ち主だけ・まだ取っていない時だけ
+		if s.owner == nil and plot.owner then
+			pp:SetAttribute("OwnerUserId", plot.owner.UserId)
+		else
+			pp:SetAttribute("OwnerUserId", -1)
+		end
+		return
+	end
+	if s.custody or s.war then
+		pp:SetAttribute("OwnerUserId", -1)
+		return
+	end
+	pp:SetAttribute("OwnerUserId", nil)
+	if s.owner then
+		pp:SetAttribute("HideForUserId", s.owner.UserId)
+		pp:SetAttribute("HideForAllyOf", s.owner.UserId)
+		pp.ActionText = Text.declareWar
+		pp.HoldDuration = Config.WAR_DECLARE_HOLD
+	end
+end
+
+-- 頭の上の表示（持ち主・抗争・預かり・保護の残り時間）
+local function refreshShopLabel(s)
+	local t = os.clock()
+	if s.owner then
+		local plot = plotOf(s.owner)
+		s.ownerLabel.Text = (plot and plot.family.kanji or "") .. "  " .. s.owner.DisplayName
+		s.ownerLabel.TextColor3 = plot and plot.family.color or GREY
+	elseif s.custody then
+		s.ownerLabel.Text = s.custody.kanji .. "  " .. s.custody.name
+		s.ownerLabel.TextColor3 = s.custody.color
+	else
+		s.ownerLabel.Text = Text.noTurf
+		s.ownerLabel.TextColor3 = GREY
+	end
+	local status, color = "", GREY
+	local w = s.war
+	if w and w.phase == "warning" then
+		status, color = Text.warStatusWarn:format(mmss(w.untilAt - t)), WAR_RED
+	elseif w then
+		status, color =
+			Text.warStatusOpen:format(math.floor(w.progress / Config.WAR_CAPTURE * 100), mmss(w.untilAt - t)), WAR_RED
+	elseif s.custody then
+		status = Text.custodyStatus:format(mmss(s.custody.untilAt - t))
+	elseif s.owner and t < (s.protectUntil or 0) then
+		status, color = Text.protectStatus:format(mmss(s.protectUntil - t)), Color3.fromRGB(120, 180, 255)
+	elseif homePlotOf(s) then
+		local plot = homePlotOf(s)
+		if plot.owner then
+			status, color = Text.homeStatus:format(plot.family.kanji), plot.family.color
+		else
+			-- 事務所が空いている間は店も閉まっている
+			s.ownerLabel.Text = Text.homeClosed
+		end
+	end
+	s.statusLabel.Text = status
+	s.statusLabel.TextColor3 = color
+end
 
 local function setShopOwner(s, player)
 	s.owner = player
 	s.accrued = 0
+	s.war = nil
+	s.custody = nil
 	if s.flag then
 		s.flag:Destroy()
 		s.flag = nil
@@ -1728,24 +1823,250 @@ local function setShopOwner(s, player)
 	local plot = player and plotOf(player)
 	if player and plot then
 		s.flag = World.makeFlag(s.spot.flagCF, plot.family)
-		s.ownerLabel.Text = plot.family.kanji .. "  " .. player.DisplayName
-		s.ownerLabel.TextColor3 = plot.family.color
-	else
-		s.ownerLabel.Text = Text.noTurf
-		s.ownerLabel.TextColor3 = Color3.fromRGB(170, 170, 170)
 	end
 	s.collectPrompt:SetAttribute("OwnerUserId", player and player.UserId or 0)
 	s.collectPrompt.ObjectText = "¥0"
-	s.claimPrompt:SetAttribute("HideForUserId", player and player.UserId or 0)
-	s.claimPrompt:SetAttribute("HideForAllyOf", player and player.UserId or 0)
-	s.claimPrompt.ActionText = player and Text.takeOver or Text.claim
-	s.claimPrompt.HoldDuration = player and Config.TAKEOVER_HOLD or 1.5
 	-- 持ち主がいなくなったらチンピラが戻ってくる
-	s.thugs.active = player == nil
-	if not player then
+	-- （地元の店は、その事務所に誰かが入っている時だけ）
+	local home = homePlotOf(s)
+	s.thugs.active = player == nil and (home == nil or home.owner ~= nil)
+	if home and not home.owner then
+		clearSlots(s.thugs)
+	elseif not player then
 		local t = os.clock()
 		for i = 1, s.thugs.count do
 			s.thugs.respawnAt[i] = t + 8
+		end
+	end
+	refreshClaim(s)
+	refreshShopLabel(s)
+end
+
+-- 縄張りにする（空いている店を取った時・抗争に勝った時）
+local function takeShop(s, player: Player, prev: Player?)
+	setShopOwner(s, player)
+	local st = state(player)
+	if not st.claimed[s.spot.id] then
+		st.claimed[s.spot.id] = true
+		player:SetAttribute("TurfClaimed", (player:GetAttribute("TurfClaimed") or 0) + 1)
+	end
+	toast(player, Text.turfTaken:format(s.def.kanji), "good")
+	if prev and prev ~= player then
+		toast(prev, Text.turfLost:format(s.def.kanji, player.DisplayName), "bad")
+	end
+	local plot = plotOf(player)
+	R.FX:FireAllClients("claim", { pos = s.spot.promptPart.Position, color = plot and plot.family.color })
+end
+
+local function warOf(player)
+	for _, sh in ipairs(shops) do
+		if sh.war and sh.war.attacker == player then
+			return sh
+		end
+	end
+	return nil
+end
+
+-- 宣戦布告（激戦区の、他の組の店）
+local function declareWar(s, player: Player)
+	local owner = s.owner
+	local t = os.clock()
+	if allyOf(player) == owner then
+		toast(player, Text.allyTurf, "bad")
+		return
+	end
+	if getRank(player) < s.def.minRank then
+		local need = Config.Ranks[s.def.minRank]
+		toast(player, Text.rankTooLow:format(need.kanji .. " (" .. need.id .. ")"), "bad")
+		return
+	end
+	if not plotOf(player) then
+		toast(player, Text.noPlot, "bad")
+		return
+	end
+	if t < (s.protectUntil or 0) then
+		toast(player, Text.protectedFor:format(s.def.kanji, mmss(s.protectUntil - t)), "bad")
+		return
+	end
+	local lock = s.lockFor[player.UserId]
+	if lock and t < lock then
+		toast(player, Text.retakeLock:format(s.def.kanji, mmss(lock - t)), "bad")
+		return
+	end
+	if warOf(player) then
+		toast(player, Text.oneWar, "bad")
+		return
+	end
+	s.war = { attacker = player, phase = "warning", untilAt = t + Config.WAR_WARNING, progress = 0 }
+	local fam = plotOf(player).family.kanji
+	toast(player, Text.warDeclared:format(owner.DisplayName, s.def.kanji, Config.WAR_WARNING), "info")
+	toast(owner, Text.warIncoming:format(player.DisplayName, fam, s.def.kanji, Config.WAR_WARNING), "bad")
+	local ally = allyOf(owner)
+	if ally then
+		toast(ally, Text.warIncomingAlly:format(owner.DisplayName, s.def.kanji), "bad")
+	end
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other ~= player and other ~= owner and other ~= ally then
+			toast(other, Text.warNews:format(fam, s.def.kanji), "info")
+		end
+	end
+	R.FX:FireAllClients("alarm", { pos = s.spot.promptPart.Position })
+	refreshClaim(s)
+	refreshShopLabel(s)
+end
+
+local function endWar(s, result)
+	local w = s.war
+	if not w then
+		return
+	end
+	local t = os.clock()
+	local attacker, owner = w.attacker, s.owner
+	s.war = nil
+	if result == "won" and owner then
+		takeShop(s, attacker, owner)
+		s.protectUntil = t + Config.PROTECT_AFTER_TAKEOVER
+		s.lockFor[owner.UserId] = t + Config.RETAKE_LOCK
+	elseif result == "defended" and owner then
+		s.protectUntil = t + Config.PROTECT_AFTER_DEFENSE
+		local amount = math.floor(Config.WAR_DEFEND_REWARD * rankMult(owner))
+		addMoney(owner, amount)
+		toast(owner, Text.warDefended:format(s.def.kanji, fmt(amount)), "money")
+		toast(attacker, Text.warFailed:format(s.def.kanji), "bad")
+	end
+	refreshClaim(s)
+	refreshShopLabel(s)
+end
+
+-- 近くにいるか（生きているキャラクターだけ）
+local function nearPos(model, pos)
+	local hum, root = charParts(model)
+	return hum ~= nil and hum.Health > 0 and root ~= nil and (root.Position - pos).Magnitude <= Config.WAR_RADIUS
+end
+local function sideNear(player, pos, withHenchmen)
+	if not player then
+		return false
+	end
+	if nearPos(player.Character, pos) then
+		return true
+	end
+	local ally = allyOf(player)
+	if ally and nearPos(ally.Character, pos) then
+		return true
+	end
+	local hs = withHenchmen and henchmen[player]
+	if hs then
+		for _, npc in pairs(hs.list) do
+			if npc and npc.model and nearPos(npc.model, pos) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function tickWars(dt)
+	local t = os.clock()
+	for _, s in ipairs(shops) do
+		local w = s.war
+		if not w then
+			continue
+		end
+		if not w.attacker.Parent or not s.owner or not s.owner.Parent then
+			endWar(s, "cancel")
+			continue
+		end
+		if w.phase == "warning" then
+			if t >= w.untilAt then
+				w.phase = "open"
+				w.untilAt = t + Config.WAR_WINDOW
+				toast(w.attacker, Text.warOpenAttacker:format(s.def.kanji, Config.WAR_CAPTURE), "info")
+				toast(s.owner, Text.warOpenDefender:format(s.def.kanji), "bad")
+				refreshClaim(s)
+			end
+		else
+			local pos = s.spot.promptPart.Position
+			local atk = sideNear(w.attacker, pos, true)
+			local def = sideNear(s.owner, pos, true)
+			if atk and not def then
+				w.progress += dt
+			elseif def and not atk then
+				w.progress = math.max(0, w.progress - dt * 0.5)
+			end
+			w.contested = atk and def
+			if w.progress >= Config.WAR_CAPTURE then
+				endWar(s, "won")
+				continue
+			elseif t >= w.untilAt then
+				endWar(s, "defended")
+				continue
+			end
+		end
+		refreshShopLabel(s)
+	end
+end
+
+-- 持ち主が街を出た店：激戦区の店は「預かり」、地元の店は空きに戻す
+local function holdShopsOf(player)
+	for _, s in ipairs(shops) do
+		if s.war and s.war.attacker == player then
+			endWar(s, "cancel")
+		end
+		if s.owner ~= player then
+			continue
+		end
+		if s.home then
+			setShopOwner(s, nil)
+		else
+			local plot = plotOf(player)
+			local flag = s.flag
+			s.flag = nil -- 旗は残しておく
+			setShopOwner(s, nil)
+			s.flag = flag
+			s.thugs.active = false
+			s.custody = {
+				userId = player.UserId,
+				name = player.DisplayName,
+				kanji = plot and plot.family.kanji or "",
+				color = plot and plot.family.color or GREY,
+				untilAt = os.clock() + Config.CUSTODY_TIME,
+			}
+			refreshClaim(s)
+			refreshShopLabel(s)
+		end
+	end
+end
+
+-- 預かりの店を、戻ってきた持ち主に返す
+local function returnHeldShops(player)
+	for _, s in ipairs(shops) do
+		if s.custody and s.custody.userId == player.UserId then
+			if plotOf(player) then
+				setShopOwner(s, player)
+				toast(player, Text.custodyBack:format(s.def.kanji), "good")
+			else
+				setShopOwner(s, nil)
+			end
+		end
+	end
+end
+
+-- 地元の店の表示を、事務所の持ち主が変わった時に合わせる
+local function refreshHomeShops(plot)
+	for _, s in ipairs(shops) do
+		if s.home == plot.index then
+			if s.owner and s.owner ~= plot.owner then
+				setShopOwner(s, nil)
+			elseif not s.owner then
+				-- 事務所に人が入ればチンピラが出てくる・空けば消える
+				setShopOwner(s, nil)
+				for i = 1, s.thugs.count do
+					s.thugs.respawnAt[i] = os.clock() + 1
+				end
+			else
+				refreshClaim(s)
+				refreshShopLabel(s)
+			end
 		end
 	end
 end
@@ -1755,32 +2076,49 @@ for _, spot in ipairs(world.shops) do
 	local s = {
 		spot = spot,
 		def = def,
+		home = spot.home,
 		owner = nil,
 		accrued = 0,
-		thugs = newSlots(def.thugs, "Thug", spot.thugCFs, "チンピラ", Config.THUG_RESPAWN),
+		protectUntil = 0,
+		lockFor = {},
+		thugs = newSlots(
+			def.thugs,
+			"Thug",
+			spot.thugCFs,
+			"チンピラ",
+			Config.THUG_RESPAWN,
+			-- 地元の屋台のチンピラは、屋台に近づいた時だけ向かってくる（事務所の入口で絡まれないように）
+			spot.home and Config.NPC.HomeThug or nil
+		),
 	}
-	local bb = billboard(spot.labelPart, 6.5, 220, 70)
-	bbLabel(bb, 0, 0.45, def.kanji, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	local bb = billboard(spot.labelPart, 7, 220, 92)
+	bbLabel(bb, 0, 0.36, def.kanji, Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	local tag = spot.home and Text.homeTag or (string.rep("★", def.grade or 1))
 	bbLabel(
 		bb,
-		0.45,
-		0.25,
-		string.format("¥%d/min  ·  %s+", def.fee, Config.Ranks[def.minRank].kanji),
+		0.36,
+		0.2,
+		string.format("¥%d/min  ·  %s+  ·  %s", def.fee, Config.Ranks[def.minRank].kanji, tag),
 		Color3.fromRGB(240, 200, 90)
 	)
-	s.ownerLabel = bbLabel(bb, 0.72, 0.28, Text.noTurf, Color3.fromRGB(170, 170, 170))
+	s.ownerLabel = bbLabel(bb, 0.56, 0.22, Text.noTurf, GREY)
+	s.statusLabel = bbLabel(bb, 0.78, 0.2, "", GREY)
 
 	s.claimPrompt = makePrompt(spot.promptPart, Text.claim, def.kanji, 1.5, Enum.KeyCode.E, 10)
-	s.claimPrompt:SetAttribute("HideForUserId", 0)
 	s.collectPrompt = makePrompt(spot.promptPart, Text.collect, "¥0", 0, Enum.KeyCode.E, 10)
 	s.collectPrompt:SetAttribute("OwnerUserId", 0)
 
 	s.claimPrompt.Triggered:Connect(function(player)
-		if s.owner == player then
+		if s.owner == player or s.custody or s.war then
 			return
 		end
-		if s.owner and allyOf(player) == s.owner then
-			toast(player, Text.allyTurf, "bad")
+		local home = homePlotOf(s)
+		if home and home.owner ~= player then
+			toast(player, Text.homeOnly:format(home.family.kanji), "bad")
+			return
+		end
+		if s.owner then
+			declareWar(s, player)
 			return
 		end
 		if slotsAlive(s.thugs) > 0 then
@@ -1792,23 +2130,11 @@ for _, spot in ipairs(world.shops) do
 			toast(player, Text.rankTooLow:format(need.kanji .. " (" .. need.id .. ")"), "bad")
 			return
 		end
-		local plot = plotOf(player)
-		if not plot then
+		if not plotOf(player) then
 			toast(player, Text.noPlot, "bad")
 			return
 		end
-		local prev = s.owner
-		setShopOwner(s, player)
-		local st = state(player)
-		if not st.claimed[spot.id] then
-			st.claimed[spot.id] = true
-			player:SetAttribute("TurfClaimed", (player:GetAttribute("TurfClaimed") or 0) + 1)
-		end
-		toast(player, Text.turfTaken:format(def.kanji), "good")
-		if prev and prev ~= player then
-			toast(prev, Text.turfLost:format(def.kanji, player.DisplayName), "bad")
-		end
-		R.FX:FireAllClients("claim", { pos = spot.promptPart.Position, color = plot.family.color })
+		takeShop(s, player, nil)
 	end)
 
 	s.collectPrompt.Triggered:Connect(function(player)
@@ -1826,7 +2152,97 @@ for _, spot in ipairs(world.shops) do
 	end)
 
 	table.insert(shops, s)
+	if s.home then
+		s.thugs.active = false -- 事務所に誰か入るまでは閉まっている
+	end
+	refreshClaim(s)
+	refreshShopLabel(s)
 end
+
+-- 抗争ラウンド：番付を画面に出す（MafiaRemotes の属性 TurfBoard / TurfRoundEnd）
+local lastBoard = ""
+local function publishTurfBoard()
+	local rows = {}
+	for p, pts in pairs(turfRound.points) do
+		local plot = p.Parent and plotOf(p)
+		if plot and pts > 0 then
+			local n = 0
+			for _, sh in ipairs(shops) do
+				if sh.owner == p and not sh.home then
+					n += 1
+				end
+			end
+			local c = plot.family.color
+			table.insert(rows, {
+				uid = p.UserId,
+				kanji = plot.family.kanji,
+				name = p.DisplayName,
+				pts = math.floor(pts),
+				shops = n,
+				c = { math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255) },
+			})
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.pts ~= b.pts then
+			return a.pts > b.pts
+		end
+		return a.uid < b.uid
+	end)
+	local json = HttpService:JSONEncode(rows)
+	if json ~= lastBoard then
+		lastBoard = json
+		remotes:SetAttribute("TurfBoard", json)
+	end
+	return rows
+end
+
+tickTurfRound = function()
+	local t = os.clock()
+	local rows = publishTurfBoard()
+	if t < turfRound.endsAt then
+		return
+	end
+	-- 区切り：上位の組に賞金
+	local winners = {}
+	for i, row in ipairs(rows) do
+		local prize = Config.TURF_ROUND_PRIZES[i]
+		if not prize or row.pts <= 0 then
+			break
+		end
+		local p = Players:GetPlayerByUserId(row.uid)
+		if p then
+			addMoney(p, prize)
+			toast(p, Text.roundPrize:format(i, fmt(prize)), "money")
+		end
+		table.insert(winners, row.kanji)
+	end
+	if #winners > 0 then
+		for _, p in ipairs(Players:GetPlayers()) do
+			toast(p, Text.roundOver:format(winners[1]), "info")
+		end
+	end
+	turfRound.points = {}
+	turfRound.endsAt = t + Config.TURF_ROUND
+	remotes:SetAttribute("TurfRoundEnd", workspace:GetServerTimeNow() + Config.TURF_ROUND)
+	publishTurfBoard()
+end
+remotes:SetAttribute("TurfRoundEnd", workspace:GetServerTimeNow() + Config.TURF_ROUND)
+remotes:SetAttribute("TurfBoard", "[]")
+
+-- 抗争の進み具合は 0.25 秒ごと
+task.spawn(function()
+	local last = os.clock()
+	while true do
+		task.wait(0.25)
+		local t = os.clock()
+		local ok, err = pcall(tickWars, t - last)
+		last = t
+		if not ok then
+			warn("[Mafia] war error:", err)
+		end
+	end
+end)
 
 --------------------------------------------------------------------------------
 -- 黒鉄組の本部と金庫
@@ -1979,6 +2395,280 @@ task.spawn(function()
 			R.OpenShop:FireClient(player, catalogView(player, "black"))
 		end)
 	end
+end)
+
+--------------------------------------------------------------------------------
+-- 依頼（駅前の仲介屋から受ける、自分だけの短い仕事）
+--------------------------------------------------------------------------------
+local jobs = {} -- [player] = 進行中の依頼
+local jobDropAsk = {} -- [player] = もう一度話せばやめる、の期限
+
+local function jobSpotsFar(from: Vector3?, count: number, minDist: number)
+	local list = table.clone(world.jobSpots)
+	for i = #list, 2, -1 do
+		local j = math.random(i)
+		list[i], list[j] = list[j], list[i]
+	end
+	local out = {}
+	local last = from
+	for _, p in ipairs(list) do
+		if not last or (p - last).Magnitude >= minDist then
+			table.insert(out, p)
+			last = p
+			if #out >= count then
+				break
+			end
+		end
+	end
+	-- 遠い場所が足りなければ、近くても入れる
+	for _, p in ipairs(list) do
+		if #out >= count then
+			break
+		end
+		if not table.find(out, p) then
+			table.insert(out, p)
+		end
+	end
+	return out
+end
+
+local function setJobStep(player, step: string, target: Vector3?)
+	player:SetAttribute("JobStep", step)
+	player:SetAttribute("JobTarget", target)
+end
+
+local function clearJobThings(job)
+	if job.part then
+		job.part:Destroy()
+		job.part = nil
+	end
+	if job.npc then
+		removeNPC(job.npc)
+		job.npc = nil
+	end
+	if job.diedConn then
+		job.diedConn:Disconnect()
+	end
+end
+
+local function endJob(player, ok: boolean, why: string?)
+	local job = jobs[player]
+	if not job then
+		return
+	end
+	jobs[player] = nil
+	clearJobThings(job)
+	state(player).jobReadyAt = os.clock() + Config.JOB_COOLDOWN
+	for _, a in ipairs({ "JobTitle", "JobStep", "JobTarget", "JobEndsAt", "JobCarry" }) do
+		player:SetAttribute(a, nil)
+	end
+	if ok then
+		local amount = math.floor(job.def.reward * rankMult(player))
+		addMoney(player, amount)
+		toast(player, Text.jobDone:format(fmt(amount)), "money")
+		local _, root = charParts(player.Character)
+		if root then
+			R.FX:FireClient(player, "cash", { pos = root.Position, amount = amount })
+		end
+	elseif why then
+		toast(player, Text.jobFailed:format(why), "bad")
+	end
+end
+
+-- 自分にだけ見える長押しの場所
+local function jobPrompt(player, job, pos: Vector3, action: string, hold: number, onDone)
+	if job.part then
+		job.part:Destroy()
+	end
+	local part = Instance.new("Part")
+	part.Name = "JobSpot"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Transparency = 1
+	part.Size = Vector3.new(1, 1, 1)
+	part.Position = pos + Vector3.new(0, 2.5, 0)
+	part.Parent = workspace
+	local pp = makePrompt(part, action, job.def.title, hold, Enum.KeyCode.E, 9)
+	pp:SetAttribute("OwnerUserId", player.UserId)
+	pp.Triggered:Connect(function(who)
+		if who == player and jobs[player] == job then
+			onDone()
+		end
+	end)
+	job.part = part
+end
+
+local function startJob(player)
+	local kinds = { "Courier", "Collect", "Patrol" }
+	local kind = kinds[math.random(#kinds)]
+	local def = Config.Jobs[kind]
+	local job = { kind = kind, def = def, endsAt = os.clock() + def.time }
+	jobs[player] = job
+	player:SetAttribute("JobTitle", def.title)
+	player:SetAttribute("JobEndsAt", serverNow() + def.time)
+	local _, root = charParts(player.Character)
+	local here = root and root.Position
+	if kind == "Courier" then
+		local spots = jobSpotsFar(here, 2, 70)
+		setJobStep(player, Text.stepPickUp, spots[1])
+		jobPrompt(player, job, spots[1], Text.pickUp, 1, function()
+			player:SetAttribute("JobCarry", true)
+			setJobStep(player, Text.stepDeliver, spots[2])
+			jobPrompt(player, job, spots[2], Text.handOver, 1, function()
+				endJob(player, true)
+			end)
+		end)
+		-- 運んでいる間にやられたら失敗
+		local hum = charParts(player.Character)
+		if hum then
+			job.diedConn = hum.Died:Connect(function()
+				if jobs[player] == job and player:GetAttribute("JobCarry") then
+					endJob(player, false, Text.jobDied)
+				end
+			end)
+		end
+	elseif kind == "Collect" then
+		local spot = jobSpotsFar(here, 1, 50)[1]
+		local name = Config.DEBTOR_NAMES[math.random(#Config.DEBTOR_NAMES)]
+		job.debtor = name
+		setJobStep(player, Text.stepCollect:format(name), spot)
+		task.spawn(function()
+			local npc = spawnNPC("Family", CFrame.new(spot), {
+				anchored = true,
+				colors = Looks.outfit("Debtor"),
+				display = "借金持ち " .. name,
+			})
+			if not npc then
+				return
+			end
+			if jobs[player] ~= job then
+				removeNPC(npc)
+				return
+			end
+			job.npc = npc
+			local pp = makePrompt(npc.root, Text.collectDebt, name, 1.5, Enum.KeyCode.E, 9)
+			pp:SetAttribute("OwnerUserId", player.UserId)
+			pp.Triggered:Connect(function(who)
+				if who ~= player or jobs[player] ~= job or job.fighting then
+					return
+				end
+				if math.random() < def.payChance then
+					toast(player, Text.debtorPaid:format(name), "good")
+					endJob(player, true)
+					return
+				end
+				-- 払わない：殴り合いになる
+				job.fighting = true
+				local at = npc.root.CFrame
+				removeNPC(npc)
+				job.npc = nil
+				setJobStep(player, Text.stepFight:format(name), spot)
+				local fighter = spawnNPC("Debtor", at, {
+					display = "借金持ち " .. name,
+					onDied = function()
+						if jobs[player] == job then
+							toast(player, Text.debtorPaid:format(name), "good")
+							endJob(player, true)
+						end
+					end,
+				})
+				if fighter then
+					if jobs[player] ~= job then
+						removeNPC(fighter)
+						return
+					end
+					job.npc = fighter
+					fighter.forced = player.Character
+				end
+			end)
+		end)
+	else
+		local spots = jobSpotsFar(here, def.stops, 40)
+		job.stops = spots
+		job.stop = 1
+		setJobStep(player, Text.stepPatrol:format(1, #spots), spots[1])
+	end
+	toast(player, Text.jobStart:format(def.title), "info")
+end
+
+local function tickJobs()
+	local t = os.clock()
+	for player, job in pairs(jobs) do
+		if not player.Parent then
+			clearJobThings(job)
+			jobs[player] = nil
+			continue
+		end
+		if t >= job.endsAt then
+			endJob(player, false, Text.jobTimeUp)
+			continue
+		end
+		if job.kind == "Patrol" then
+			local _, root = charParts(player.Character)
+			local target = job.stops[job.stop]
+			if root and target and (flat(root.Position - target)).Magnitude <= job.def.radius then
+				job.stop += 1
+				if job.stop > #job.stops then
+					endJob(player, true)
+				else
+					setJobStep(player, Text.stepPatrol:format(job.stop, #job.stops), job.stops[job.stop])
+				end
+			end
+		end
+	end
+end
+
+task.spawn(function()
+	local broker = spawnNPC("Family", world.brokerCF, {
+		anchored = true,
+		colors = Looks.outfit("Broker"),
+		display = Text.brokerName,
+	})
+	if not broker then
+		return
+	end
+	local pp = makePrompt(broker.root, Text.takeJob, Text.brokerName, 0.4, Enum.KeyCode.E, 10)
+	pp.Triggered:Connect(function(player)
+		local t = os.clock()
+		if jobs[player] then
+			if jobDropAsk[player] and t < jobDropAsk[player] then
+				jobDropAsk[player] = nil
+				endJob(player, false, nil)
+				toast(player, Text.jobDropped, "info")
+			else
+				jobDropAsk[player] = t + 5
+				toast(player, Text.jobBusy, "info")
+			end
+			return
+		end
+		local ready = state(player).jobReadyAt or 0
+		if t < ready then
+			toast(player, Text.jobWait:format(math.ceil(ready - t)), "info")
+			return
+		end
+		startJob(player)
+	end)
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		local ok, err = pcall(tickJobs)
+		if not ok then
+			warn("[Mafia] job error:", err)
+		end
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	local job = jobs[player]
+	if job then
+		clearJobThings(job)
+		jobs[player] = nil
+	end
+	jobDropAsk[player] = nil
 end)
 
 --------------------------------------------------------------------------------
@@ -2675,6 +3365,7 @@ local function onPlayerAdded(player)
 		player:SetAttribute("FamilyName", plot.family.name)
 		player:SetAttribute("FamilyColor", plot.family.color)
 		buildPlotHQ(plot)
+		refreshHomeShops(plot)
 	else
 		player:SetAttribute("FamilyKanji", "")
 		player.RespawnLocation = world.stationSpawn
@@ -2682,6 +3373,8 @@ local function onPlayerAdded(player)
 			toast(player, Text.noPlot, "info")
 		end)
 	end
+
+	returnHeldShops(player)
 
 	player.CharacterAdded:Connect(function(ch)
 		onCharacterAdded(player, ch)
@@ -2702,6 +3395,9 @@ local function onPlayerRemoving(player)
 			invites[target] = nil
 		end
 	end
+	-- 激戦区の店は預かりに（先に。組の名前を残すため）
+	holdShopsOf(player)
+	turfRound.points[player] = nil
 	local plot = plotOf(player)
 	if plot then
 		for _, npc in ipairs(plot.raid.raiders) do
@@ -2710,11 +3406,7 @@ local function onPlayerRemoving(player)
 		plot.raid = newRaidState(Config.RAID_FIRST_DELAY)
 		plot.owner = nil
 		buildPlotHQ(plot)
-	end
-	for _, s in ipairs(shops) do
-		if s.owner == player then
-			setShopOwner(s, nil)
-		end
+		refreshHomeShops(plot)
 	end
 	pstate[player] = nil
 end
@@ -2774,7 +3466,7 @@ local function startShopRaid()
 	local owned = {}
 	for _, s in ipairs(shops) do
 		-- 見習いの縄張りは狙われない（始めたばかりの人を守る）
-		if s.owner and s.owner.Parent and getRank(s.owner) >= Config.Events.ShopRaid.minRank then
+		if s.owner and s.owner.Parent and not s.war and getRank(s.owner) >= Config.Events.ShopRaid.minRank then
 			table.insert(owned, s)
 		end
 	end
@@ -2783,11 +3475,16 @@ local function startShopRaid()
 	end
 	local def = Config.Events.ShopRaid
 	local shop = owned[math.random(#owned)]
-	local sr = { shop = shop, raiders = {}, hold = 0, endAt = os.clock() + def.time, spawned = 0 }
+	local sr = { shop = shop, raiders = {}, hold = 0, endAt = os.clock() + def.time + def.warning, spawned = 0 }
 	shopRaid = sr
 	local target = shop.spot.promptPart.Position
 	for i = 1, def.raiders do
-		task.spawn(function()
+		-- 予告してから集まってくる（持ち主が店に戻る時間）
+		task.delay(def.warning, function()
+			if shopRaid ~= sr then
+				sr.spawned += 1
+				return
+			end
 			local cf = CFrame.new(world.raidSpawn + Vector3.new((i - 2) * 3, 0, 0))
 			local npc = spawnNPC("Raider", cf, { display = Config.RIVAL.kanji .. " 殴り込み" })
 			sr.spawned += 1
@@ -2812,7 +3509,7 @@ local function startShopRaid()
 		kanji = def.kanji,
 		title = def.title,
 		desc = def.desc:format(shop.owner.DisplayName, shop.def.kanji),
-		time = def.time,
+		time = def.time + def.warning,
 		pos = target,
 		ownerId = shop.owner.UserId,
 	})
@@ -2899,6 +3596,7 @@ task.spawn(function()
 	while true do
 		task.wait(1)
 		local ok, err = pcall(function()
+			local now = os.clock()
 			for _, s in ipairs(shops) do
 				if s.owner then
 					if not s.owner.Parent then
@@ -2908,11 +3606,24 @@ task.spawn(function()
 						local cap = perMin * Config.FEE_CAP_MINUTES
 						s.accrued = math.min(s.accrued + perMin / 60, cap)
 						s.collectPrompt.ObjectText = "¥" .. fmt(s.accrued) .. (s.accrued >= cap and "  (FULL)" or "")
+						if not s.home then
+							-- 抗争ラウンドの点数（激戦区の店だけ）
+							local pts = turfRound.points
+							pts[s.owner] = (pts[s.owner] or 0) + (s.def.grade or 1) / 60
+						end
+					end
+				elseif s.custody then
+					if now >= s.custody.untilAt then
+						setShopOwner(s, nil)
 					end
 				else
 					tickSlots(s.thugs)
 				end
+				if not s.war then
+					refreshShopLabel(s)
+				end
 			end
+			tickTurfRound()
 			tickSlots(rival.guards)
 			for _, p in ipairs(Players:GetPlayers()) do
 				if plotOf(p) then

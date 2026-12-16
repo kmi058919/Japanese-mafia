@@ -8,7 +8,7 @@ local Rm = game.ReplicatedStorage.MafiaRemotes
 local a = __addPlayer("Alice")
 __run(3)
 -- claim ramen1 and yakitori
-for _, target in ipairs({ Vector3.new(10.8, 0, -30), Vector3.new(-10.8, 0, -95) }) do
+for _, target in ipairs({ Vector3.new(10.8, 0, -123), Vector3.new(10.8, 0, -161) }) do
 	for _, m in ipairs(workspace.NPCs:GetChildren()) do
 		if m.Humanoid.DisplayName == "チンピラ" and (m:GetPivot().Position - target).Magnitude < 10 then m.Humanoid.Health = 0 end
 	end
@@ -37,18 +37,31 @@ for step = 1, 800 do
 			if e.args[1] == "start" and e.args[2].id == "ShopRaid" and not defendedOne then
 				defendedOne = true
 				-- go defend
-				__run(8)
+				__run(17) -- 予告の15秒が過ぎて、集まってきたところを迎え撃つ
+				-- 激戦区のまわりのチンピラ（居酒屋など）は先に片付けておく（殴られてよろけると手が出せない）
 				for _, m in ipairs(workspace.NPCs:GetChildren()) do
-					if m.Humanoid.DisplayName:find("殴り込み") then
-						for i = 1, 60 do
-							if m.Humanoid.Health <= 0 then break end
-							tp(a, m:GetPivot().Position + Vector3.new(2.5, -3, 0))
-							Rm.Attack.OnServerEvent:Fire(a, "Fists", m)
-							__run(0.45)
-							a.Character.Humanoid.Health = 100
+					local mh = m:FindFirstChildOfClass("Humanoid")
+					if mh and mh.DisplayName == "チンピラ" then mh.Health = 0 end
+				end
+				__equip(a, "Fists")
+				local killed = 0
+				for round = 1, 6 do
+					for _, m in ipairs(workspace.NPCs:GetChildren()) do
+						local mh = m:FindFirstChildOfClass("Humanoid")
+						if mh and mh.Health > 0 and mh.DisplayName:find("殴り込み") then
+							for i = 1, 60 do
+								if mh.Health <= 0 or not mh.Parent then break end
+								tp(a, m:GetPivot().Position + Vector3.new(2.5, -3, 0))
+								Rm.Attack.OnServerEvent:Fire(a, "Fists", m)
+								__run(0.45)
+								a.Character.Humanoid.Health = 100
+							end
+							if mh.Health <= 0 then killed += 1 end
 						end
 					end
+					__run(1)
 				end
+				print("  raiders killed", killed)
 				tp(a, Vector3.new(-23, 0, -60))
 			end
 		end
