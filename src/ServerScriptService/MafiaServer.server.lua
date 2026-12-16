@@ -11,12 +11,15 @@
 ]]
 
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
 local World = require(script.Parent:WaitForChild("MafiaWorld"))
+local Looks = require(script.Parent:WaitForChild("MafiaLooks"))
 local Text = Config.Text
 
 Players.CharacterAutoLoads = false
@@ -45,6 +48,7 @@ local R = {
 	OpenShop = newRemote("RemoteEvent", "OpenShop"),
 	Parry = newRemote("RemoteEvent", "Parry"),
 	Sprint = newRemote("RemoteEvent", "Sprint"), -- Shift で走る
+	Hench = newRemote("RemoteFunction", "Hench"), -- 子分を育てる・名前を付ける
 	Sakazuki = newRemote("RemoteEvent", "Sakazuki"), -- 盃（同盟）
 	Event = newRemote("RemoteEvent", "Event"), -- 街のイベント
 	Promote = newRemote("RemoteFunction", "Promote"),
@@ -196,32 +200,11 @@ local ANIMS = {
 	idle = "rbxassetid://507766666",
 	walk = "rbxassetid://507777826",
 }
-local SKINS = {
-	Color3.fromRGB(234, 190, 155),
-	Color3.fromRGB(214, 165, 125),
-	Color3.fromRGB(190, 140, 105),
-	Color3.fromRGB(245, 205, 170),
-}
 local npcs = {} -- [model] = npc（戦うNPCだけ）
 
+-- 役ごとの服装（中身は MafiaLooks）
 local function lookFor(role)
-	local skin = SKINS[math.random(#SKINS)]
-	if role == "Thug" then
-		local tops = {
-			Color3.fromRGB(205, 205, 205),
-			Color3.fromRGB(180, 40, 40),
-			Color3.fromRGB(215, 170, 40),
-			Color3.fromRGB(60, 120, 180),
-		}
-		return { skin = skin, top = tops[math.random(#tops)], legs = Color3.fromRGB(45, 45, 55) }
-	elseif role == "Guard" then
-		return { skin = skin, top = Color3.fromRGB(30, 40, 70), legs = Color3.fromRGB(30, 40, 70), glasses = true }
-	elseif role == "Raider" then
-		return { skin = skin, top = Color3.fromRGB(22, 22, 26), legs = Color3.fromRGB(22, 22, 26), glasses = true }
-	elseif role == "Merchant" then
-		return { skin = skin, top = Color3.fromRGB(72, 56, 40), legs = Color3.fromRGB(40, 35, 30), glasses = true }
-	end
-	return { skin = skin, top = Color3.fromRGB(18, 18, 20), legs = Color3.fromRGB(18, 18, 20) }
+	return Looks.outfit(role)
 end
 
 local function buildRig(colors)
@@ -273,28 +256,6 @@ local function buildRig(colors)
 	return m
 end
 
-local function addGlasses(model)
-	local head = model:FindFirstChild("Head")
-	if not head then
-		return
-	end
-	local g = Instance.new("Part")
-	g.Name = "Shades"
-	g.Size = Vector3.new(head.Size.X * 0.8, 0.22, 0.12)
-	g.Color = Color3.fromRGB(10, 10, 12)
-	g.Material = Enum.Material.Glass
-	g.Reflectance = 0.3
-	g.CanCollide = false
-	g.CanQuery = false
-	g.Massless = true
-	g.CFrame = head.CFrame * CFrame.new(0, head.Size.Y * 0.1, -head.Size.Z * 0.5)
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = head
-	weld.Part1 = g
-	weld.Parent = g
-	g.Parent = model
-end
-
 local function floorAt(pos)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -323,7 +284,7 @@ end
 -- （中で待つことがあるので、呼ぶ側は task.spawn の中で呼ぶ）
 local function spawnNPC(role, cf, opts)
 	opts = opts or {}
-	local stats = Config.NPC[role]
+	local stats = opts.stats or Config.NPC[role]
 	local colors = opts.colors or lookFor(role)
 	local model = buildRig(colors)
 	model.Name = opts.name or role
@@ -347,9 +308,8 @@ local function spawnNPC(role, cf, opts)
 		hum.MaxHealth = math.huge
 		hum.Health = math.huge
 	end
-	if colors.glasses then
-		addGlasses(model)
-	end
+	-- 服・髪・帽子・眼鏡・入れ墨（MafiaLooks）
+	pcall(Looks.dress, model, colors)
 
 	local y = floorAt(cf.Position)
 	local standCF = CFrame.new(cf.Position.X, y, cf.Position.Z)
@@ -878,15 +838,9 @@ local function makeTool(weaponId)
 	tool.CanBeDropped = false
 	tool:SetAttribute("WeaponId", weaponId)
 	if weaponId == "Fists" then
-		-- 見えない持ち手（道具を手に持たせるため。殴る動きは MafiaClient の「モーション」が付ける）
-		local h = Instance.new("Part")
-		h.Name = "Handle"
-		h.Size = Vector3.new(0.2, 0.2, 0.2)
-		h.Transparency = 1
-		h.CanCollide = false
-		h.CanQuery = false
-		h.Massless = true
-		h.Parent = tool
+		-- 素手は持ち手なし（持ち手があると Roblox 標準の「道具を持つ腕」のポーズになってしまう）。
+		-- 殴る動きは MafiaClient の「モーション」が付ける
+		tool.RequiresHandle = false
 	elseif weaponId == "Bokuto" then
 		local h = Instance.new("Part")
 		h.Name = "Handle"
@@ -1289,6 +1243,58 @@ local function henchState(player)
 	return hs
 end
 
+-- 子分ひとりひとりの記録（名前・体力Lv・腕っぷしLv・武器・見た目の種）。セーブされる
+type HenchInfo = { name: string, hp: number, pow: number, weapon: string, seed: number }
+local henchData: { [Player]: { HenchInfo } } = {}
+
+local function henchWeapon(id: string?)
+	for _, w in ipairs(Config.HenchWeapons) do
+		if w.id == id then
+			return w
+		end
+	end
+	return Config.HenchWeapons[1]
+end
+local function henchList(player: Player): { HenchInfo }
+	local list = henchData[player]
+	if not list then
+		list = {}
+		henchData[player] = list
+	end
+	return list
+end
+local function newHenchInfo(player: Player): HenchInfo
+	local used = {}
+	for _, h in ipairs(henchList(player)) do
+		used[h.name] = true
+	end
+	local names = {}
+	for _, n in ipairs(Config.HENCH_NAMES) do
+		if not used[n] then
+			table.insert(names, n)
+		end
+	end
+	local name = #names > 0 and names[math.random(#names)] or Config.HENCH_NAMES[1]
+	return { name = name, hp = 1, pow = 1, weapon = "Fists", seed = math.random(1, 100000) }
+end
+-- 画面（子分パネル）に送る：属性に JSON で入れる
+local function publishHench(player: Player)
+	player:SetAttribute("HenchData", HttpService:JSONEncode(henchList(player)))
+end
+local function henchTier(h: HenchInfo): number
+	local sum = h.hp + h.pow
+	return sum >= Config.HENCH_TIER_AT[2] and 3 or (sum >= Config.HENCH_TIER_AT[1] and 2 or 1)
+end
+local function henchStats(h: HenchInfo)
+	local base = Config.NPC.Henchman
+	local w = henchWeapon(h.weapon)
+	local stats = table.clone(base)
+	stats.hp = Config.HENCH_HP[h.hp] or base.hp
+	stats.damage = math.floor(w.damage * (Config.HENCH_POWER[h.pow] or 1) + 0.5)
+	stats.cooldown = w.cooldown
+	return stats
+end
+
 local function henchAlive(player)
 	local hs = henchmen[player]
 	if not hs then
@@ -1320,14 +1326,15 @@ local function spawnHenchman(player)
 		while used[slot] do
 			slot += 1
 		end
-		local colors = lookFor("Family")
-		local c = plot.family.color
-		colors.top = Color3.new(c.R * 0.3, c.G * 0.3, c.B * 0.3)
-		colors.glasses = math.random() < 0.5
+		local info = henchList(player)[slot] or newHenchInfo(player)
+		henchList(player)[slot] = info
+		local colors =
+			Looks.outfit("Henchman", { tier = henchTier(info), familyColor = plot.family.color, seed = info.seed })
 		local cf = plot.hq.spawn.CFrame * CFrame.new(slot * 2 - 4, 0, 2)
 		local npc = spawnNPC("Henchman", cf, {
-			display = plot.family.kanji .. " 子分",
+			display = plot.family.kanji .. " " .. info.name,
 			colors = colors,
+			stats = henchStats(info),
 			hostile = false,
 			onDied = function()
 				if player.Parent then
@@ -1347,6 +1354,7 @@ local function spawnHenchman(player)
 		npc.owner = player
 		npc.slot = slot
 		npc.model:SetAttribute("OwnerUserId", player.UserId)
+		pcall(Looks.holdProp, npc.model, info.weapon ~= "Fists" and info.weapon or nil)
 		table.insert(hs.list, npc)
 	end)
 end
@@ -1371,9 +1379,122 @@ local function recruitHenchman(player)
 		return
 	end
 	addMoney(player, -Config.HENCHMAN_COST)
+	local list = henchList(player)
+	if #list < owned + 1 then
+		table.insert(list, newHenchInfo(player))
+	end
+	publishHench(player)
 	player:SetAttribute("Henchmen", owned + 1)
 	spawnHenchman(player)
 	toast(player, Text.recruited:format(owned + 1, max), "good")
+end
+
+-- 育てた子分を、今いる子分にすぐ反映する（体力・強さ・名前・服・武器）
+local function refreshHenchman(player: Player, slot: number)
+	local info = henchList(player)[slot]
+	local plot = plotOf(player)
+	if not info then
+		return
+	end
+	for _, npc in ipairs(henchAlive(player)) do
+		if npc.slot == slot then
+			local stats = henchStats(info)
+			local ratio = npc.hum.Health / math.max(npc.hum.MaxHealth, 1)
+			npc.stats = stats
+			npc.hum.MaxHealth = stats.hp
+			npc.hum.Health = math.max(1, stats.hp * ratio)
+			if plot then
+				npc.hum.DisplayName = plot.family.kanji .. " " .. info.name
+				local colors = Looks.outfit(
+					"Henchman",
+					{ tier = henchTier(info), familyColor = plot.family.color, seed = info.seed }
+				)
+				pcall(Looks.dress, npc.model, colors)
+			end
+			pcall(Looks.holdProp, npc.model, info.weapon ~= "Fists" and info.weapon or nil)
+		end
+	end
+end
+
+-- 子分の名前：Roblox の文字フィルターを通してから使う（通らない・失敗したら使わない）
+local function filterName(player: Player, text: string): string?
+	local ok, result = pcall(function()
+		local f = TextService:FilterStringAsync(text, player.UserId)
+		return f:GetNonChatStringForBroadcastAsync()
+	end)
+	if not ok or type(result) ~= "string" or result == "" or string.find(result, "#", 1, true) then
+		return nil
+	end
+	return result
+end
+
+-- 子分パネルからの操作。返り値：成功したか, 表示する文
+R.Hench.OnServerInvoke = function(player, action, slot, arg)
+	if type(action) ~= "string" or type(slot) ~= "number" then
+		return false, "Bad request"
+	end
+	slot = math.floor(slot)
+	local list = henchList(player)
+	local info = list[slot]
+	if not info or slot > (player:GetAttribute("Henchmen") or 0) then
+		return false, "No henchman there"
+	end
+	if action == "upgrade" then
+		local key = arg == "hp" and "hp" or (arg == "power" and "pow" or nil)
+		if not key then
+			return false, "Bad request"
+		end
+		local lv = info[key]
+		if lv >= Config.HENCH_LEVEL_MAX then
+			return false, "Already at max level"
+		end
+		local cost = Config.HENCH_UPGRADE_COST[lv + 1]
+		if getMoney(player) < cost then
+			return false, Text.notEnoughMoney
+		end
+		addMoney(player, -cost)
+		info[key] = lv + 1
+		publishHench(player)
+		refreshHenchman(player, slot)
+		return true, string.format("%s: %s Lv%d", info.name, key == "hp" and "HP" or "Power", lv + 1)
+	elseif action == "weapon" then
+		local w = type(arg) == "string" and henchWeapon(arg)
+		if not w or w.id ~= arg then
+			return false, "Bad request"
+		end
+		if w.id == info.weapon then
+			return false, "Already holding that"
+		end
+		if getRank(player) < w.minRank then
+			return false, "Needs rank " .. Config.Ranks[w.minRank].id
+		end
+		if getMoney(player) < w.price then
+			return false, Text.notEnoughMoney
+		end
+		addMoney(player, -w.price)
+		info.weapon = w.id
+		publishHench(player)
+		refreshHenchman(player, slot)
+		return true, string.format("%s now carries: %s", info.name, w.name)
+	elseif action == "rename" then
+		if type(arg) ~= "string" then
+			return false, "Bad request"
+		end
+		local text = arg:gsub("^%s+", ""):gsub("%s+$", ""):gsub("[%c]", "")
+		local len = utf8.len(text)
+		if not len or len < 1 or len > Config.HENCH_NAME_MAX then
+			return false, string.format("Names are 1-%d characters", Config.HENCH_NAME_MAX)
+		end
+		local name = filterName(player, text)
+		if not name then
+			return false, "That name can't be used"
+		end
+		info.name = name
+		publishHench(player)
+		refreshHenchman(player, slot)
+		return true, "Renamed: " .. name
+	end
+	return false, "Bad request"
 end
 
 -- 親分が殴られたら、子分がその相手に向かう
@@ -1511,23 +1632,19 @@ local function buildPlotHQ(plot)
 		local list = {}
 		local nextRank = Config.Ranks[rank + 1]
 		if nextRank then
-			table.insert(list, { key = "mentor", display = mentorName(nextRank, plot), talk = true })
+			table.insert(list, { key = "mentor", look = "Aniki", display = mentorName(nextRank, plot), talk = true })
 		end
 		if level >= 2 then
-			table.insert(
-				list,
-				{ key = "boss", display = "組長 " .. plot.family.boss, glasses = true, recruit = true }
-			)
+			table.insert(list, { key = "boss", look = "Boss", display = "組長 " .. plot.family.boss, recruit = true })
 		end
 		if level >= 3 then
-			table.insert(list, { key = "guard", display = plot.family.kanji .. " 組員" })
+			table.insert(list, { key = "guard", look = "Kumiin", display = plot.family.kanji .. " 組員" })
 		end
 		for _, entry in ipairs(list) do
 			if plot.token ~= token then
 				return
 			end
-			local colors = lookFor("Family")
-			colors.glasses = entry.glasses
+			local colors = lookFor(entry.look)
 			local npc =
 				spawnNPC("Family", hq.npc[entry.key], { anchored = true, display = entry.display, colors = colors })
 			if plot.token ~= token then
@@ -2243,6 +2360,8 @@ local function saveData(player)
 	for _, k in ipairs(SAVED_FLAGS) do
 		data[k] = player:GetAttribute(k) == true
 	end
+	-- 子分（名前・レベル・武器）は JSON の文字にして入れる
+	data.HenchData = HttpService:JSONEncode(henchList(player))
 	local ok, err = storeCall(function()
 		store:SetAsync("u" .. player.UserId, data)
 	end)
@@ -2267,6 +2386,34 @@ local function applyData(player, data)
 	end
 	player:SetAttribute("Rank", math.clamp(math.floor(player:GetAttribute("Rank") or 1), 1, #Config.Ranks))
 	player:SetAttribute("Henchmen", math.min(player:GetAttribute("Henchmen") or 0, henchMax(player)))
+	-- 子分の記録を読む（壊れていたら使わない）。名前はもう一度文字フィルターを通す
+	local list = {}
+	if type(data.HenchData) == "string" then
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(data.HenchData)
+		end)
+		if ok and type(decoded) == "table" then
+			for _, h in ipairs(decoded) do
+				if type(h) == "table" and #list < 8 then
+					local info = newHenchInfo(player)
+					info.hp = math.clamp(math.floor(tonumber(h.hp) or 1), 1, Config.HENCH_LEVEL_MAX)
+					info.pow = math.clamp(math.floor(tonumber(h.pow) or 1), 1, Config.HENCH_LEVEL_MAX)
+					info.weapon = henchWeapon(h.weapon).id
+					info.seed = math.floor(tonumber(h.seed) or info.seed)
+					if type(h.name) == "string" and h.name ~= "" then
+						info.name = filterName(player, h.name) or info.name
+					end
+					table.insert(list, info)
+				end
+			end
+		end
+	end
+	henchData[player] = list
+	-- 前のセーブ（数だけ）からの引き継ぎ：足りない分は新しい子分
+	while #list < (player:GetAttribute("Henchmen") or 0) do
+		table.insert(list, newHenchInfo(player))
+	end
+	publishHench(player)
 	for id, w in pairs(Config.Weapons) do
 		if w.ownAttr and player:GetAttribute(w.ownAttr) then
 			grantWeapon(player, id)
@@ -2512,6 +2659,7 @@ local function onPlayerAdded(player)
 	if not player.Parent then
 		return
 	end
+	publishHench(player)
 
 	local plot
 	for _, p in ipairs(plots) do
@@ -2546,6 +2694,7 @@ local function onPlayerRemoving(player)
 	saveData(player)
 	loaded[player] = nil
 	clearHenchmen(player)
+	henchData[player] = nil
 	breakSakazuki(player, true)
 	invites[player] = nil
 	for target, inv in pairs(invites) do

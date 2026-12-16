@@ -17,6 +17,7 @@ local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local SoundService = game:GetService("SoundService")
 local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
 
 local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
 local Text = Config.Text
@@ -37,6 +38,7 @@ for _, name in ipairs({
 	"OpenShop",
 	"Parry",
 	"Sprint",
+	"Hench",
 	"Sakazuki",
 	"Event",
 	"Promote",
@@ -1919,6 +1921,253 @@ player.ChildAdded:Connect(function(c)
 end)
 
 --------------------------------------------------------------------------------
+-- 子分パネル（育てる・武器を持たせる・名前を付ける）
+--------------------------------------------------------------------------------
+local henchButton = button(gui, {
+	Name = "HenchButton",
+	Size = UDim2.fromOffset(140, 28),
+	Position = UDim2.new(0, 12, 0.26, 130),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.25,
+	TextSize = 13,
+	Text = "HENCHMEN",
+	Visible = false,
+})
+local henchPanel = new("Frame", {
+	Name = "HenchPanel",
+	Size = UDim2.fromOffset(540, 440),
+	Position = UDim2.new(0.5, -270, 0.5, -220),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.05,
+	Visible = false,
+	ZIndex = 5,
+}, gui)
+corner(henchPanel, 8)
+new(
+	"Frame",
+	{ Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.red, BorderSizePixel = 0, ZIndex = 5 },
+	henchPanel
+)
+textLabel(henchPanel, {
+	Position = UDim2.fromOffset(18, 10),
+	Size = UDim2.new(1, -80, 0, 30),
+	Text = "YOUR HENCHMEN  子分",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 20,
+	ZIndex = 5,
+})
+local henchHint = textLabel(henchPanel, {
+	Position = UDim2.fromOffset(18, 40),
+	Size = UDim2.new(1, -36, 0, 18),
+	Text = "Hire more from your boss at the HQ (T). Upgrades show on them right away.",
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(190, 190, 190),
+	ZIndex = 5,
+})
+local henchClose = button(henchPanel, {
+	Size = UDim2.fromOffset(36, 30),
+	Position = UDim2.new(1, -46, 0, 10),
+	Text = "X",
+	TextSize = 16,
+	ZIndex = 5,
+})
+local henchList = new("Frame", {
+	Position = UDim2.fromOffset(14, 66),
+	Size = UDim2.new(1, -28, 1, -78),
+	BackgroundTransparency = 1,
+	ZIndex = 5,
+}, henchPanel)
+new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, henchList)
+
+local function henchInfos(): { any }
+	local raw = player:GetAttribute("HenchData")
+	if type(raw) ~= "string" then
+		return {}
+	end
+	local ok, list = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	return ok and type(list) == "table" and list or {}
+end
+local function henchWeaponDef(id)
+	for i, w in ipairs(Config.HenchWeapons) do
+		if w.id == id then
+			return w, i
+		end
+	end
+	return Config.HenchWeapons[1], 1
+end
+
+local henchBusy = false
+local function henchAction(slot: number, action: string, arg: any)
+	if henchBusy then
+		return
+	end
+	henchBusy = true
+	local ok, okResult, msg = pcall(function()
+		return R.Hench:InvokeServer(action, slot, arg)
+	end)
+	henchBusy = false
+	if ok then
+		toast(tostring(msg or ""), okResult and "good" or "bad")
+		if okResult then
+			playUI(SFX.cash, 0.5, 1.2)
+		end
+	end
+end
+
+local function renderHench()
+	for _, c in ipairs(henchList:GetChildren()) do
+		if not c:IsA("UIListLayout") then
+			c:Destroy()
+		end
+	end
+	local infos = henchInfos()
+	local owned = player:GetAttribute("Henchmen") or 0
+	henchButton.Visible = owned > 0
+	henchButton.Text = "HENCHMEN (" .. owned .. ")"
+	henchHint.Visible = true
+	for slot = 1, math.min(owned, #infos) do
+		local h = infos[slot]
+		local card = new("Frame", {
+			Name = "HenchCard",
+			LayoutOrder = slot,
+			Size = UDim2.new(1, 0, 0, 108),
+			BackgroundColor3 = Color3.fromRGB(34, 32, 38),
+			ZIndex = 5,
+		}, henchList)
+		corner(card, 6)
+		local nameLabel = textLabel(card, {
+			Position = UDim2.fromOffset(12, 6),
+			Size = UDim2.fromOffset(250, 28),
+			Text = tostring(h.name),
+			Font = Enum.Font.GothamBlack,
+			TextSize = 20,
+			ZIndex = 6,
+		})
+		-- 名前を付ける（入力欄を出す）
+		local nameBox = new("TextBox", {
+			Name = "NameBox",
+			Position = UDim2.fromOffset(12, 6),
+			Size = UDim2.fromOffset(200, 28),
+			BackgroundColor3 = Color3.fromRGB(240, 240, 240),
+			TextColor3 = Color3.fromRGB(20, 20, 20),
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			Text = tostring(h.name),
+			PlaceholderText = "New name",
+			ClearTextOnFocus = false,
+			Visible = false,
+			ZIndex = 7,
+		}, card)
+		local renameBtn = button(card, {
+			Name = "Rename",
+			Position = UDim2.fromOffset(222, 6),
+			Size = UDim2.fromOffset(84, 28),
+			BackgroundColor3 = Color3.fromRGB(70, 70, 80),
+			TextSize = 12,
+			Text = "RENAME",
+			ZIndex = 6,
+		})
+		renameBtn.Activated:Connect(function()
+			if nameBox.Visible then
+				nameBox.Visible = false
+				nameLabel.Visible = true
+				renameBtn.Text = "RENAME"
+				local text = nameBox.Text
+				if text ~= h.name then
+					henchAction(slot, "rename", text)
+				end
+			else
+				nameBox.Visible = true
+				nameLabel.Visible = false
+				renameBtn.Text = "OK"
+				nameBox:CaptureFocus()
+			end
+		end)
+		local w, wi = henchWeaponDef(h.weapon)
+		local stats = string.format(
+			"HP Lv%d (%d)   Power Lv%d (x%.2f)   Weapon: %s %s",
+			h.hp,
+			Config.HENCH_HP[h.hp] or 0,
+			h.pow,
+			Config.HENCH_POWER[h.pow] or 1,
+			w.name,
+			w.kanji
+		)
+		textLabel(card, {
+			Position = UDim2.fromOffset(12, 38),
+			Size = UDim2.new(1, -24, 0, 20),
+			Text = stats,
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(210, 210, 210),
+			ZIndex = 6,
+		})
+		local function upButton(x: number, label: string, key: string, lv: number)
+			local maxed = lv >= Config.HENCH_LEVEL_MAX
+			local b = button(card, {
+				Name = "Up" .. key,
+				Position = UDim2.fromOffset(x, 66),
+				Size = UDim2.fromOffset(158, 32),
+				TextSize = 13,
+				BackgroundColor3 = maxed and Color3.fromRGB(60, 60, 64) or COLORS.red,
+				Text = maxed and (label .. " MAX")
+					or string.format("+%s  ¥%s", label, Config.FormatMoney(Config.HENCH_UPGRADE_COST[lv + 1])),
+				ZIndex = 6,
+			})
+			b.Activated:Connect(function()
+				if not maxed then
+					henchAction(slot, "upgrade", key)
+				end
+			end)
+		end
+		upButton(12, "HP", "hp", h.hp)
+		upButton(176, "POWER", "power", h.pow)
+		local nextW = Config.HenchWeapons[wi + 1]
+		local wb = button(card, {
+			Name = "UpWeapon",
+			Position = UDim2.fromOffset(340, 66),
+			Size = UDim2.fromOffset(158, 32),
+			TextSize = 12,
+			BackgroundColor3 = nextW and Color3.fromRGB(150, 110, 30) or Color3.fromRGB(60, 60, 64),
+			Text = nextW and string.format("%s  ¥%s", nextW.name, Config.FormatMoney(nextW.price)) or "BEST WEAPON",
+			ZIndex = 6,
+		})
+		wb.Activated:Connect(function()
+			if nextW then
+				henchAction(slot, "weapon", nextW.id)
+			end
+		end)
+	end
+	if owned == 0 then
+		textLabel(henchList, {
+			Name = "Empty",
+			Size = UDim2.new(1, 0, 0, 40),
+			Text = "No henchmen yet. Reach 兄貴分 and hire one from your boss (T).",
+			TextSize = 14,
+			ZIndex = 6,
+		})
+	end
+end
+henchButton.Activated:Connect(function()
+	henchPanel.Visible = not henchPanel.Visible
+	if henchPanel.Visible then
+		renderHench()
+	end
+	playUI(SFX.ui, 0.4, 1)
+end)
+henchClose.Activated:Connect(function()
+	henchPanel.Visible = false
+end)
+player:GetAttributeChangedSignal("HenchData"):Connect(function()
+	if henchPanel.Visible then
+		renderHench()
+	end
+end)
+player:GetAttributeChangedSignal("Henchmen"):Connect(renderHench)
+renderHench()
+
+--------------------------------------------------------------------------------
 -- 走る（Shift / スマホは RUN ボタン / ゲームパッドは左スティック押し込み）
 -- 速さはサーバーが決める（金を担いでいる間は走れない）
 --------------------------------------------------------------------------------
@@ -2160,7 +2409,7 @@ end
 --   HitAt/HitDir/HitHeavy（殴られた）, StaggerUntil（よろけ）, Sprinting（走る）
 -- 振りはどれも「溜め → 当たる → 振り切り」の3段階。NPC も同じ動きなので、溜めを見て受け流せる。
 --------------------------------------------------------------------------------
-type Angles = { number } -- { x, y, z, 下げる量 }
+type Angles = { number } -- { x, y, z, 下げる量, 前へ出る量 }
 type Pose = { [string]: Angles }
 type Move = { Pose } -- { 溜め, 当たる, 振り切り }
 
@@ -2199,7 +2448,7 @@ local function fill(stance: Pose, frames: { Pose }): Move
 	for _, f in ipairs(frames) do
 		for n in pairs(f) do
 			if not stance[n] then
-				stance[n] = { 0, 0, 0, 0 }
+				stance[n] = { 0, 0, 0, 0, 0 }
 			end
 		end
 	end
@@ -2213,72 +2462,126 @@ local function fill(stance: Pose, frames: { Pose }): Move
 	return frames
 end
 
--- 素手：構えは両こぶしをあごの前に
+-- 素手：喧嘩の構え。左足を前に半身になり、こぶしは低め。
+-- 殴るときは腕だけでなく、腰をひねり・踏み込み・後ろ足で押す（体全体で殴る）。
+-- 数字は { 前後の回転, ひねり, 横の傾き, 上下, 前後の移動 }（ラジアン / スタッド）
 local FIST_STANCE: Pose = {
-	RightShoulder = { 1.0, 0, -0.35 },
-	RightElbow = { 1.9, 0, 0 },
-	LeftShoulder = { 1.05, 0, 0.4 },
-	LeftElbow = { 2.0, 0, 0 },
-	Waist = { 0, -0.15, 0 },
-	Neck = { 0, 0.15, 0 },
+	RightShoulder = { 0.95, 0, -0.3 },
+	RightElbow = { 1.85, 0, 0 },
+	LeftShoulder = { 1.1, 0, 0.35 },
+	LeftElbow = { 1.95, 0, 0 },
+	Waist = { 0, -0.2, 0 },
+	Neck = { 0.05, 0.3, 0 },
+	Root = { -0.06, -0.1, 0, -0.12 },
+	LeftHip = { 0.25, 0.1, 0 },
+	LeftKnee = { -0.2, 0, 0 },
+	RightHip = { -0.15, 0.1, 0 },
+	RightKnee = { -0.3, 0, 0 },
 }
 local FIST_MOVES: { Move } = {
-	-- 1: 左ジャブ
-	fill(FIST_STANCE, {
-		{ LeftShoulder = { 0.85, 0, 0.4 }, LeftElbow = { 2.25, 0, 0 }, Waist = { 0.03, -0.05, 0 } },
-		{
-			LeftShoulder = { 1.62, 0, 0.18 },
-			LeftElbow = { 0.08, 0, 0 },
-			Waist = { -0.05, -0.4, 0 },
-			Neck = { 0, 0.3, 0 },
-			Root = { -0.06, 0, 0 },
-		},
-		{ LeftShoulder = { 1.45, 0, 0.25 }, LeftElbow = { 0.5, 0, 0 }, Waist = { -0.03, -0.3, 0 } },
-	}),
-	-- 2: 右フック
-	fill(FIST_STANCE, {
-		{ RightShoulder = { 1.0, 0, 0.55 }, RightElbow = { 1.5, 0, 0 }, Waist = { 0, -0.5, 0 } },
-		{
-			RightShoulder = { 1.55, 0, -0.15 },
-			RightElbow = { 1.35, 0, 0 },
-			Waist = { -0.05, 0.55, 0 },
-			Neck = { 0, -0.4, 0 },
-			Root = { -0.05, 0.1, 0 },
-		},
-		{ RightShoulder = { 1.4, 0, -0.6 }, RightElbow = { 1.4, 0, 0 }, Waist = { -0.03, 0.75, 0 } },
-	}),
-	-- 3: しめのボディブロー（沈み込んで突き上げる）
+	-- 1: 左ジャブ（腰を右にひねって左肩を前へ、前足で踏み込む）
 	fill(FIST_STANCE, {
 		{
-			RightShoulder = { 0.25, 0, 0.2 },
-			RightElbow = { 1.7, 0, 0 },
-			Waist = { 0.05, -0.5, 0 },
-			Root = { -0.12, 0, 0, -0.3 },
-			RightHip = { 0.3, 0, 0 },
-			LeftHip = { 0.3, 0, 0 },
-			RightKnee = { -0.55, 0, 0 },
-			LeftKnee = { -0.55, 0, 0 },
+			LeftShoulder = { 0.85, 0, 0.4 },
+			LeftElbow = { 2.25, 0, 0 },
+			Waist = { 0.03, -0.05, 0 },
+			Root = { 0, 0.05, 0, -0.15 },
+			Neck = { 0.05, 0.05, 0 },
+			RightKnee = { -0.45, 0, 0 },
 		},
 		{
-			RightShoulder = { 1.35, 0, -0.2 },
-			RightElbow = { 0.55, 0, 0 },
-			Waist = { -0.15, 0.5, 0 },
-			Neck = { 0, -0.3, 0 },
-			Root = { -0.25, 0, 0, -0.4 },
-			RightHip = { 0.4, 0, 0 },
-			LeftHip = { 0.35, 0, 0 },
-			RightKnee = { -0.7, 0, 0 },
-			LeftKnee = { -0.6, 0, 0 },
-		},
-		{
-			RightShoulder = { 1.75, 0, -0.25 },
-			RightElbow = { 0.4, 0, 0 },
-			Waist = { -0.05, 0.65, 0 },
-			Root = { -0.15, 0, 0, -0.2 },
-			RightHip = { 0.2, 0, 0 },
-			LeftHip = { 0.2, 0, 0 },
-			RightKnee = { -0.35, 0, 0 },
+			LeftShoulder = { 1.62, 0, 0.15 },
+			LeftElbow = { 0.05, 0, 0 },
+			Waist = { -0.08, -0.5, 0 },
+			Root = { -0.12, -0.3, 0, -0.18, -0.55 },
+			Neck = { 0.08, 0.75, 0 },
+			LeftHip = { 0.5, 0.3, 0 },
 			LeftKnee = { -0.35, 0, 0 },
+			RightHip = { -0.4, 0.3, 0 },
+			RightKnee = { -0.1, 0, 0 },
+		},
+		{
+			LeftShoulder = { 1.4, 0, 0.25 },
+			LeftElbow = { 0.6, 0, 0 },
+			Waist = { -0.05, -0.35, 0 },
+			Root = { -0.08, -0.2, 0, -0.15, -0.35 },
+			Neck = { 0.05, 0.55, 0 },
+		},
+	}),
+	-- 2: 大振りの右フック（後ろに溜めて、腰から回して振り抜く）
+	fill(FIST_STANCE, {
+		{
+			RightShoulder = { 0.85, 0, 0.55 },
+			RightElbow = { 1.6, 0, 0 },
+			Waist = { 0.03, -0.6, 0 },
+			Root = { 0.02, -0.35, 0, -0.2 },
+			Neck = { 0.05, 0.95, 0 },
+			RightHip = { 0.15, 0.35, 0 },
+			RightKnee = { -0.55, 0, 0 },
+			LeftHip = { 0.2, 0.35, 0 },
+		},
+		{
+			RightShoulder = { 1.65, 0, -0.1 },
+			RightElbow = { 1.2, 0, 0 },
+			LeftShoulder = { 0.85, 0, 0.55 },
+			LeftElbow = { 2.15, 0, 0 },
+			Waist = { -0.15, 0.6, 0 },
+			Root = { -0.15, 0.45, 0, -0.2, -0.6 },
+			Neck = { 0.1, -0.9, 0 },
+			RightHip = { -0.45, -0.45, 0 },
+			RightKnee = { -0.1, 0, 0 },
+			LeftHip = { 0.5, -0.45, 0 },
+			LeftKnee = { -0.45, 0, 0 },
+		},
+		{
+			RightShoulder = { 1.3, 0, -0.7 },
+			RightElbow = { 1.3, 0, 0 },
+			LeftShoulder = { 0.85, 0, 0.55 },
+			LeftElbow = { 2.15, 0, 0 },
+			Waist = { -0.1, 0.8, 0 },
+			Root = { -0.12, 0.55, 0, -0.18, -0.5 },
+			Neck = { 0.08, -1.15, 0 },
+			RightHip = { -0.3, -0.55, 0 },
+			LeftHip = { 0.4, -0.55, 0 },
+			LeftKnee = { -0.4, 0, 0 },
+		},
+	}),
+	-- 3: しめのヤクザキック（ひざを抱えて、体を反らして前へ蹴り出す）
+	fill(FIST_STANCE, {
+		{
+			RightHip = { 1.5, 0, 0 },
+			RightKnee = { -1.6, 0, 0 },
+			LeftHip = { -0.2, 0, 0 },
+			LeftKnee = { -0.25, 0, 0 },
+			Root = { 0.15, 0, 0, -0.05 },
+			Waist = { 0.08, 0, 0 },
+			Neck = { -0.15, 0, 0 },
+			RightShoulder = { 0.6, 0, 0.6 },
+			RightElbow = { 1.3, 0, 0 },
+			LeftShoulder = { 0.7, 0, -0.5 },
+			LeftElbow = { 1.2, 0, 0 },
+		},
+		{
+			RightHip = { 1.7, 0, 0 },
+			RightKnee = { -0.05, 0, 0 },
+			LeftHip = { -0.35, 0, 0 },
+			LeftKnee = { -0.15, 0, 0 },
+			Root = { 0.35, 0, 0, 0, -0.45 },
+			Waist = { 0.12, 0, 0 },
+			Neck = { -0.4, 0, 0 },
+			RightShoulder = { -0.3, 0, 0.5 },
+			RightElbow = { 0.6, 0, 0 },
+			LeftShoulder = { 0.4, 0, -0.65 },
+			LeftElbow = { 0.5, 0, 0 },
+		},
+		{
+			RightHip = { 0.9, 0, 0 },
+			RightKnee = { -0.7, 0, 0 },
+			LeftHip = { -0.15, 0, 0 },
+			LeftKnee = { -0.2, 0, 0 },
+			Root = { 0.15, 0, 0, -0.05, -0.3 },
+			Waist = { 0.05, 0, 0 },
+			Neck = { -0.15, 0, 0 },
 		},
 	}),
 }
@@ -2458,6 +2761,7 @@ local function lerpPose(a: Pose, b: Pose, t: number, out: Pose): Pose
 			va[2] + (vb[2] - va[2]) * t,
 			va[3] + (vb[3] - va[3]) * t,
 			(va[4] or 0) + ((vb[4] or 0) - (va[4] or 0)) * t,
+			(va[5] or 0) + ((vb[5] or 0) - (va[5] or 0)) * t,
 		}
 	end
 	return out
@@ -2465,7 +2769,7 @@ end
 local function copyPose(p: Pose): Pose
 	local c = {}
 	for n, a in pairs(p) do
-		c[n] = { a[1], a[2], a[3], a[4] or 0 }
+		c[n] = { a[1], a[2], a[3], a[4] or 0, a[5] or 0 }
 	end
 	return c
 end
@@ -2631,13 +2935,14 @@ end
 local function addTo(add: Pose, n: string, a: Angles, w: number)
 	local o = add[n]
 	if not o then
-		o = { 0, 0, 0, 0 }
+		o = { 0, 0, 0, 0, 0 }
 		add[n] = o
 	end
 	o[1] += a[1] * w
 	o[2] += a[2] * w
 	o[3] += a[3] * w
 	o[4] += (a[4] or 0) * w
+	o[5] += (a[5] or 0) * w
 end
 -- 姿勢を「腕」と「足し分」に分けて入れる。
 -- 腕は後から入れた動きが上に重なる（構え → 振り → 受け流し・銃 → 殴られた の順に呼ぶ）
@@ -2676,7 +2981,7 @@ local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
 	local t = rig.t
 	local add = rig.add
 	for _, a in pairs(add) do
-		a[1], a[2], a[3], a[4] = 0, 0, 0, 0
+		a[1], a[2], a[3], a[4], a[5] = 0, 0, 0, 0, 0
 	end
 	table.clear(armWeights)
 
@@ -2730,7 +3035,8 @@ local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
 		local move = moves[rig.swingN] or moves[1]
 		local base = kind == "blade" and BLADE_STANCE or FIST_STANCE
 		local finisher = rig.swingN == 3 and kind ~= "npc"
-		local st = (t - rig.swingT) / (finisher and 1.25 or 1)
+		-- しめは少しゆっくり（素手のヤクザキックは溜めが大きいのでさらに長め）
+		local st = (t - rig.swingT) / (finisher and (kind == "fists" and 1.5 or 1.25) or 1)
 		local from = rig.swingFrom or base
 		local work = rig.work
 		local pose: Pose?, weight = nil, 1
@@ -2754,6 +3060,13 @@ local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
 	end
 	-- 振りのコマは構えを含んだ形なので、胴の足し分は振りの分だけ構えを減らす
 	apply(rig, stance, rig.stanceW, armWeights, rig.stanceW * (1 - swingW))
+	-- 素手の構えでは、ひざで小さくリズムを取る（止まっていても戦っている感じ）
+	if stance == FIST_STANCE and rig.stanceW > 0.05 then
+		local k = rig.stanceW * (1 - swingW)
+		addTo(add, "Root", { 0, 0, math.sin(t * 6.5) * 0.03, math.sin(t * 13) * 0.05 - 0.03 }, k)
+		addTo(add, "RightKnee", { -0.12 + math.sin(t * 13) * 0.08, 0, 0 }, k)
+		addTo(add, "LeftKnee", { -0.12 + math.sin(t * 13) * 0.08, 0, 0 }, k)
+	end
 	if swingPose then
 		apply(rig, swingPose, swingW, armWeights)
 	end
@@ -2844,8 +3157,8 @@ local function writeJoint(j: Joint, arm: Angles?, armW: number, add: Angles?)
 	if arm and armW > 0.001 then
 		out = out:Lerp(CFrame.Angles(arm[1], arm[2], arm[3]), math.min(armW, 1))
 	end
-	if add and (add[1] ~= 0 or add[2] ~= 0 or add[3] ~= 0 or add[4] ~= 0) then
-		out = out * CFrame.new(0, add[4], 0) * CFrame.Angles(add[1], add[2], add[3])
+	if add and (add[1] ~= 0 or add[2] ~= 0 or add[3] ~= 0 or add[4] ~= 0 or add[5] ~= 0) then
+		out = out * CFrame.new(0, add[4], add[5]) * CFrame.Angles(add[1], add[2], add[3])
 	end
 	j.m.Transform = out
 	j.lastW = out

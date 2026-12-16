@@ -175,6 +175,32 @@ for (const p of parts) {
       plane.matrixAutoUpdate = false;
       plane.matrix.copy(mat4.clone().multiply(basis));
       scene.add(plane);
+    } else if (t.kind === 'f') {
+      // SurfaceGui の Frame（服の柄・入れ墨など）
+      const F = FACES[t.face]; if (!F) continue;
+      const n = new THREE.Vector3(...F.n), u = new THREE.Vector3(...F.u);
+      const r = new THREE.Vector3().crossVectors(u, n);
+      const ext = v => Math.abs(v.x)*p.s[0] + Math.abs(v.y)*p.s[1] + Math.abs(v.z)*p.s[2];
+      const w = ext(r), h = ext(u), d = ext(n);
+      const c = document.createElement('canvas');
+      c.width = Math.max(32, Math.round(w * 96)); c.height = Math.max(32, Math.round(h * 96));
+      const g = c.getContext('2d');
+      for (const q of t.rects) {
+        const W = q.w * c.width, H = q.h * c.height;
+        g.save(); g.translate(q.x * c.width, q.y * c.height); g.rotate(q.rot * Math.PI / 180);
+        g.beginPath();
+        if (q.round) g.roundRect(-W/2, -H/2, W, H, Math.min(W, H) / 2); else g.rect(-W/2, -H/2, W, H);
+        if (q.a > 0.01) { g.globalAlpha = q.a; g.fillStyle = rgb(q.c); g.fill(); g.globalAlpha = 1; }
+        if (q.st) { g.lineWidth = q.st[3] * c.width / 100; g.strokeStyle = rgb(q.st); g.stroke(); }
+        g.restore();
+      }
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.9 }));
+      const basis = new THREE.Matrix4().makeBasis(r, u, n);
+      basis.setPosition(n.clone().multiplyScalar(d/2 + 0.01));
+      plane.matrixAutoUpdate = false;
+      plane.matrix.copy(mat4.clone().multiply(basis));
+      scene.add(plane);
     } else if (t.kind === 'b') {
       labels.push({ pos: new THREE.Vector3(p.p[0]+t.off[0], p.p[1]+t.off[1], p.p[2]+t.off[2]), lines: t.lines });
     }

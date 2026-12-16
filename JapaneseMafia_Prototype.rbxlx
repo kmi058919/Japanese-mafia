@@ -271,6 +271,45 @@ Config.NPC = {
 Config.HENCHMAN_COST = 2500 -- 1人雇う値段
 Config.HENCHMAN_MAX = { 0, 1, 2, 3, 3 } -- 階級ごとの最大人数（見習いは0）
 Config.HENCHMAN_RESPAWN = 30 -- やられた子分が事務所に戻ってくるまで（秒）
+
+-- 子分を育てる（子分パネル：画面左の HENCHMEN ボタン）
+Config.HENCH_LEVEL_MAX = 5
+Config.HENCH_HP = { 90, 120, 155, 195, 240 } -- 体力（レベル1〜5）
+Config.HENCH_POWER = { 1.0, 1.2, 1.4, 1.65, 1.9 } -- 腕っぷし（与えるダメージの倍率）
+Config.HENCH_UPGRADE_COST = { 0, 1500, 3500, 7000, 12000 } -- そのレベルに上げる値段
+Config.HENCH_NAME_MAX = 12 -- 名前の最大文字数
+-- 子分に持たせる武器（順番に強くなる。買うと前の武器と入れ替わる）
+Config.HenchWeapons = {
+	{ id = "Fists", name = "Bare fists", kanji = "素手", price = 0, damage = 7, cooldown = 1.1, minRank = 1 },
+	{
+		id = "Bat",
+		name = "Metal bat",
+		kanji = "金属バット",
+		price = 3000,
+		damage = 10,
+		cooldown = 1.25,
+		minRank = 2,
+	},
+	{ id = "Dosu", name = "Dosu", kanji = "ドス", price = 8000, damage = 13, cooldown = 0.85, minRank = 2 },
+	{ id = "Katana", name = "Katana", kanji = "日本刀", price = 18000, damage = 19, cooldown = 1.1, minRank = 3 },
+}
+-- 名前を付けるまでの仮の名前
+Config.HENCH_NAMES = {
+	"テツ",
+	"リュウ",
+	"マサ",
+	"ゲン",
+	"カズ",
+	"シン",
+	"タカ",
+	"ヤス",
+	"ジロー",
+	"サブ",
+	"ケン",
+	"ショウ",
+}
+-- 見た目の格（体力と腕っぷしのレベルの合計がこれ以上で、アロハ → 組のスーツ）
+Config.HENCH_TIER_AT = { 5, 8 }
 Config.THUG_RESPAWN = 25 -- 縄張りでない店のチンピラが戻ってくるまで（秒）
 Config.GUARD_RESPAWN = 45
 Config.RIVAL_GUARDS = 3
@@ -486,7 +525,7 @@ function Config.NextGoal(rank, stats)
 end
 
 return Config
-]]></ProtectedString></Properties></Item></Item><Item class="ServerScriptService" referent="RBX00000006"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">MafiaWorld</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item></Item><Item class="ServerScriptService" referent="RBX00000007"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="ModuleScript" referent="RBX00000004"><Properties><string name="Name">MafiaWorld</string><ProtectedString name="Source"><![CDATA[--[[
 	MafiaWorld (ModuleScript)
 	置き場所: ServerScriptService > MafiaWorld
 
@@ -6016,7 +6055,707 @@ function World.build()
 end
 
 return World
-]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX00000005"><Properties><string name="Name">MafiaServer</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX00000005"><Properties><string name="Name">MafiaLooks</string><ProtectedString name="Source"><![CDATA[--[[
+	MafiaLooks — NPC の服装（チンピラ・組員・兄貴分・組長・突撃班・子分）
+
+	Roblox のカタログの服は使わず、体の色・小さな部品・SurfaceGui の絵だけで作る
+	（アセットIDが要らないので、どの Studio でもそのまま動く）。
+
+	Looks.outfit(role, opts) → 服装の表（どの服・髪・帽子・眼鏡・入れ墨か）
+	Looks.dress(model, outfit) → 体に着せる（何度呼んでも着せ替えになる）
+	Looks.holdProp(model, kind) → 手に武器を持たせる（子分用。nil で外す）
+]]
+
+local Looks = {}
+
+export type Outfit = {
+	skin: Color3,
+	style: string, -- "suit" / "aloha" / "jersey" / "tank" / "kimono" / "coat"
+	top: Color3, -- 上着
+	shirt: Color3?, -- スーツの下のシャツ
+	tie: Color3?,
+	legs: Color3,
+	accent: Color3?, -- 柄・線・帯の色
+	hair: string?, -- "punch" / "slick" / "regent" / "shaved"
+	hairColor: Color3?,
+	hat: string?, -- "fedora" / "band"
+	hatColor: Color3?,
+	glasses: string?, -- "shades" / "tint"
+	tattoo: boolean?,
+	chain: boolean?,
+	scar: boolean?,
+	toothpick: boolean?,
+}
+
+local SKINS = {
+	Color3.fromRGB(234, 190, 155),
+	Color3.fromRGB(214, 165, 125),
+	Color3.fromRGB(190, 140, 105),
+	Color3.fromRGB(245, 205, 170),
+}
+local BLACK = Color3.fromRGB(20, 20, 23)
+local WHITE = Color3.fromRGB(235, 235, 230)
+local GOLD = Color3.fromRGB(240, 196, 80)
+
+local function pick<T>(list: { T }): T
+	return list[math.random(#list)]
+end
+local function chance(p: number): boolean
+	return math.random() < p
+end
+
+-- 役ごとの服装
+function Looks.outfit(role: string, opts: { [string]: any }?): Outfit
+	local o = opts or {}
+	local skin = pick(SKINS)
+	if role == "Thug" then
+		-- チンピラ：アロハ / ジャージ / タンクトップに腹巻（入れ墨が見える）
+		local style = pick({ "aloha", "aloha", "jersey", "tank" })
+		local out: Outfit = {
+			skin = skin,
+			style = style,
+			top = WHITE,
+			legs = pick({ Color3.fromRGB(40, 40, 48), Color3.fromRGB(230, 228, 220), Color3.fromRGB(55, 50, 70) }),
+			hair = pick({ "punch", "punch", "regent", "slick", "shaved" }),
+			hairColor = chance(0.3) and Color3.fromRGB(205, 160, 70) or Color3.fromRGB(22, 18, 16),
+			glasses = chance(0.45) and pick({ "shades", "tint" }) or nil,
+			chain = chance(0.6),
+			scar = chance(0.2),
+			toothpick = chance(0.25),
+		}
+		if style == "aloha" then
+			out.top = pick({
+				Color3.fromRGB(190, 40, 45),
+				Color3.fromRGB(30, 90, 150),
+				Color3.fromRGB(230, 180, 40),
+				Color3.fromRGB(40, 120, 80),
+				Color3.fromRGB(120, 40, 120),
+			})
+			out.accent = pick({ WHITE, Color3.fromRGB(255, 210, 90), Color3.fromRGB(255, 140, 160) })
+		elseif style == "jersey" then
+			out.top = pick({ Color3.fromRGB(90, 40, 120), Color3.fromRGB(30, 30, 35), Color3.fromRGB(160, 30, 40) })
+			out.legs = out.top
+			out.accent = pick({ WHITE, GOLD })
+			out.tattoo = false
+		else
+			out.top = WHITE
+			out.accent = Color3.fromRGB(176, 140, 96) -- 腹巻
+			out.tattoo = true
+		end
+		return out
+	elseif role == "Guard" or role == "Kumiin" then
+		-- 組員・用心棒：黒いスーツに白シャツ、サングラス
+		return {
+			skin = skin,
+			style = "suit",
+			top = pick({ BLACK, Color3.fromRGB(32, 34, 44) }),
+			shirt = chance(0.7) and WHITE or Color3.fromRGB(60, 60, 66),
+			tie = chance(0.5) and BLACK or nil,
+			legs = BLACK,
+			hair = pick({ "slick", "slick", "shaved", "punch" }),
+			hairColor = Color3.fromRGB(18, 16, 14),
+			glasses = chance(0.85) and "shades" or nil,
+			scar = chance(0.25),
+		}
+	elseif role == "Raider" then
+		-- 殴り込み：白い鉢巻に黒いジャージ
+		return {
+			skin = skin,
+			style = pick({ "jersey", "suit" }),
+			top = Color3.fromRGB(24, 24, 28),
+			shirt = Color3.fromRGB(150, 30, 35),
+			legs = Color3.fromRGB(24, 24, 28),
+			accent = Color3.fromRGB(150, 30, 35),
+			hair = pick({ "shaved", "punch" }),
+			hairColor = Color3.fromRGB(18, 16, 14),
+			hat = "band",
+			glasses = chance(0.4) and "shades" or nil,
+		}
+	elseif role == "Aniki" then
+		-- 兄貴分：派手なシャツの上にスーツ、金のネックレス、色付き眼鏡
+		return {
+			skin = skin,
+			style = "suit",
+			top = pick({ Color3.fromRGB(235, 232, 225), Color3.fromRGB(60, 40, 70), Color3.fromRGB(40, 40, 44) }),
+			shirt = pick({ Color3.fromRGB(170, 30, 40), Color3.fromRGB(110, 40, 130), BLACK }),
+			legs = Color3.fromRGB(40, 40, 44),
+			hair = pick({ "punch", "slick" }),
+			hairColor = Color3.fromRGB(22, 18, 16),
+			glasses = "tint",
+			chain = true,
+			scar = chance(0.5),
+			toothpick = chance(0.4),
+		}
+	elseif role == "Boss" then
+		-- 組長：着流し（着物）に帯、または中折れ帽にスーツ
+		if chance(0.5) then
+			return {
+				skin = skin,
+				style = "kimono",
+				top = pick({ Color3.fromRGB(25, 28, 45), Color3.fromRGB(45, 35, 30), Color3.fromRGB(30, 30, 32) }),
+				legs = Color3.fromRGB(25, 28, 45),
+				accent = Color3.fromRGB(150, 120, 60),
+				hair = pick({ "shaved", "slick" }),
+				hairColor = Color3.fromRGB(150, 150, 150),
+				glasses = chance(0.6) and "tint" or nil,
+			}
+		end
+		return {
+			skin = skin,
+			style = "suit",
+			top = Color3.fromRGB(28, 28, 32),
+			shirt = WHITE,
+			tie = Color3.fromRGB(120, 20, 30),
+			legs = Color3.fromRGB(28, 28, 32),
+			hair = "slick",
+			hairColor = Color3.fromRGB(140, 140, 140),
+			hat = "fedora",
+			hatColor = Color3.fromRGB(30, 30, 34),
+			glasses = "tint",
+		}
+	elseif role == "Merchant" then
+		-- 闇の武器商人：コートに中折れ帽
+		return {
+			skin = skin,
+			style = "coat",
+			top = Color3.fromRGB(120, 100, 70),
+			legs = Color3.fromRGB(40, 35, 30),
+			accent = Color3.fromRGB(60, 45, 30),
+			hat = "fedora",
+			hatColor = Color3.fromRGB(70, 55, 40),
+			glasses = "shades",
+		}
+	elseif role == "Henchman" then
+		-- 子分：育てるほど見た目が良くなる（ジャージ → アロハ → 組のスーツ）
+		local tier = o.tier or 1
+		local fam: Color3 = o.familyColor or Color3.fromRGB(180, 40, 40)
+		local dark = Color3.new(fam.R * 0.3, fam.G * 0.3, fam.B * 0.3)
+		local seed = o.seed or math.random(1, 1000)
+		local r = Random.new(seed)
+		local hairs = { "punch", "regent", "slick", "shaved" }
+		local base: Outfit = {
+			skin = SKINS[r:NextInteger(1, #SKINS)],
+			style = "jersey",
+			top = dark,
+			legs = dark,
+			accent = fam,
+			hair = hairs[r:NextInteger(1, #hairs)],
+			hairColor = r:NextNumber() < 0.3 and Color3.fromRGB(205, 160, 70) or Color3.fromRGB(22, 18, 16),
+		}
+		if tier >= 2 then
+			base.style = "aloha"
+			base.top = fam
+			base.legs = Color3.fromRGB(40, 40, 48)
+			base.accent = WHITE
+			base.chain = true
+			base.glasses = r:NextNumber() < 0.5 and "tint" or nil
+		end
+		if tier >= 3 then
+			base.style = "suit"
+			base.top = BLACK
+			base.shirt = fam
+			base.legs = BLACK
+			base.glasses = "shades"
+			base.tattoo = false
+			base.scar = r:NextNumber() < 0.4
+		end
+		return base
+	end
+	-- 組の人（その他）
+	return {
+		skin = skin,
+		style = "suit",
+		top = BLACK,
+		shirt = WHITE,
+		legs = BLACK,
+		hair = "slick",
+		hairColor = Color3.fromRGB(18, 16, 14),
+	}
+end
+
+--------------------------------------------------------------------------------
+-- 着せる
+--------------------------------------------------------------------------------
+local ARMS = { "UpperArm", "LowerArm" }
+
+local function prop(
+	model: Model,
+	attachTo: BasePart,
+	size: Vector3,
+	offset: CFrame,
+	color: Color3,
+	material: Enum.Material?
+)
+	local p = Instance.new("Part")
+	p.Name = "Look"
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CFrame = attachTo.CFrame * offset
+	local w = Instance.new("WeldConstraint")
+	w.Part0 = attachTo
+	w.Part1 = p
+	w.Parent = p
+	p.Parent = model
+	return p
+end
+
+-- 体の面に絵を描く SurfaceGui（環境の光を受ける）
+local function canvas(part: BasePart, face: Enum.NormalId): SurfaceGui
+	local g = Instance.new("SurfaceGui")
+	g.Name = "LookGui"
+	g.Face = face
+	g.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	g.CanvasSize = Vector2.new(100, 100)
+	g.LightInfluence = 1
+	g.Parent = part
+	return g
+end
+local function box(
+	parent: Instance,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	color: Color3,
+	rot: number?,
+	round: boolean?
+)
+	local f = Instance.new("Frame")
+	f.BorderSizePixel = 0
+	f.BackgroundColor3 = color
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = UDim2.fromScale(x, y)
+	f.Size = UDim2.fromScale(w, h)
+	f.Rotation = rot or 0
+	if round then
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0.5, 0)
+		c.Parent = f
+	end
+	f.Parent = parent
+	return f
+end
+
+local function setColor(model: Model, name: string, color: Color3, material: Enum.Material?)
+	local p = model:FindFirstChild(name)
+	if p and p:IsA("BasePart") then
+		p.Color = color
+		if material then
+			p.Material = material
+		end
+	end
+end
+
+-- 和彫り（入れ墨）：墨の地に、波（白い輪）と牡丹・鯉（赤・橙）
+local function tattooSleeve(part: BasePart)
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right }) do
+		local g = canvas(part, face)
+		local ink = box(g, 0.5, 0.5, 1, 1, Color3.fromRGB(28, 36, 58))
+		ink.BackgroundTransparency = 0.12
+		for i = 1, 3 do
+			local wave = box(
+				g,
+				0.2 + 0.3 * (i - 1),
+				0.25 + 0.27 * ((i + face.Value) % 3),
+				0.34,
+				0.24,
+				Color3.fromRGB(28, 36, 58),
+				0,
+				true
+			)
+			wave.BackgroundTransparency = 1
+			local st = Instance.new("UIStroke")
+			st.Color = Color3.fromRGB(200, 205, 215)
+			st.Thickness = 2
+			st.Parent = wave
+		end
+		if (face.Value + #part.Name) % 2 == 0 then
+			box(g, 0.55, 0.5, 0.42, 0.36, Color3.fromRGB(190, 50, 40), 20, true)
+			box(g, 0.62, 0.46, 0.18, 0.14, Color3.fromRGB(240, 150, 60), 20, true)
+		else
+			box(g, 0.45, 0.6, 0.5, 0.18, Color3.fromRGB(220, 120, 40), -25, true)
+		end
+	end
+end
+
+-- 上着の前に描くもの
+local function drawTorso(ut: BasePart, o: Outfit)
+	local front = canvas(ut, Enum.NormalId.Front)
+	if o.style == "suit" then
+		-- シャツの V・襟・ネクタイ・ボタン
+		box(front, 0.5, 0.2, 0.3, 0.42, o.shirt or WHITE)
+		box(front, 0.38, 0.26, 0.12, 0.55, o.top, 18)
+		box(front, 0.62, 0.26, 0.12, 0.55, o.top, -18)
+		if o.tie then
+			box(front, 0.5, 0.3, 0.07, 0.42, o.tie)
+		end
+		box(front, 0.5, 0.62, 0.035, 0.035, Color3.fromRGB(60, 60, 60), 0, true)
+		box(front, 0.5, 0.78, 0.035, 0.035, Color3.fromRGB(60, 60, 60), 0, true)
+		box(front, 0.22, 0.58, 0.16, 0.03, Color3.new(o.top.R * 0.6, o.top.G * 0.6, o.top.B * 0.6)) -- 胸ポケット
+	elseif o.style == "aloha" then
+		-- 開いた襟（肌の V）と花柄
+		box(front, 0.5, 0.06, 0.22, 0.22, o.skin, 45)
+		local a = o.accent or WHITE
+		for _, spot in ipairs({
+			{ 0.2, 0.3 },
+			{ 0.75, 0.25 },
+			{ 0.3, 0.7 },
+			{ 0.68, 0.62 },
+			{ 0.5, 0.9 },
+			{ 0.12, 0.85 },
+		}) do
+			box(front, spot[1], spot[2], 0.17, 0.17, a, 0, true)
+			box(front, spot[1], spot[2], 0.06, 0.06, Color3.fromRGB(250, 220, 90), 0, true)
+			box(front, spot[1] + 0.1, spot[2] + 0.07, 0.12, 0.05, Color3.fromRGB(40, 110, 60), 30, true)
+		end
+		local back = canvas(ut, Enum.NormalId.Back)
+		for _, spot in ipairs({ { 0.25, 0.25 }, { 0.7, 0.35 }, { 0.4, 0.65 }, { 0.8, 0.8 }, { 0.15, 0.8 } }) do
+			box(back, spot[1], spot[2], 0.2, 0.2, a, 0, true)
+			box(back, spot[1] + 0.1, spot[2] + 0.08, 0.14, 0.05, Color3.fromRGB(40, 110, 60), -30, true)
+		end
+	elseif o.style == "jersey" then
+		-- 前のファスナーと胸の線
+		box(front, 0.5, 0.5, 0.03, 1, o.accent or WHITE)
+		box(front, 0.5, 0.05, 0.3, 0.1, o.accent or WHITE)
+	elseif o.style == "tank" then
+		-- タンクトップの肩ひもの間から肌が見える
+		box(front, 0.5, 0.06, 0.5, 0.16, o.skin)
+		box(front, 0.12, 0.08, 0.14, 0.2, o.skin)
+		box(front, 0.88, 0.08, 0.14, 0.2, o.skin)
+	elseif o.style == "kimono" then
+		-- 白い襦袢の衿が V に重なる
+		box(front, 0.5, 0.1, 0.3, 0.25, o.skin, 0)
+		box(front, 0.43, 0.3, 0.07, 0.62, WHITE, 24)
+		box(front, 0.57, 0.3, 0.07, 0.62, WHITE, -24)
+		box(front, 0.47, 0.42, 0.06, 0.8, o.top, 24)
+	elseif o.style == "coat" then
+		box(front, 0.5, 0.18, 0.26, 0.36, Color3.fromRGB(200, 195, 180))
+		box(front, 0.36, 0.3, 0.14, 0.6, o.top, 15)
+		box(front, 0.64, 0.3, 0.14, 0.6, o.top, -15)
+		box(front, 0.5, 0.92, 1, 0.08, o.accent or BLACK) -- ベルト
+	end
+end
+
+local function clear(model: Model)
+	for _, d in ipairs(model:GetDescendants()) do
+		if (d.Name == "Look" and d:IsA("BasePart")) or (d.Name == "LookGui" and d:IsA("SurfaceGui")) then
+			d:Destroy()
+		end
+	end
+end
+
+function Looks.dress(model: Model, o: Outfit)
+	clear(model)
+	local head = model:FindFirstChild("Head") :: BasePart?
+	local ut = model:FindFirstChild("UpperTorso") :: BasePart?
+	local lt = model:FindFirstChild("LowerTorso") :: BasePart?
+
+	-- 体の色：袖のある服は腕も服の色、半袖は上腕だけ、タンクトップは肌
+	setColor(model, "Head", o.skin)
+	setColor(model, "UpperTorso", o.top, Enum.Material.Fabric)
+	setColor(model, "LowerTorso", o.style == "tank" and (o.accent or o.top) or o.top, Enum.Material.Fabric)
+	for _, side in ipairs({ "Left", "Right" }) do
+		local upper, lower = o.top, o.top
+		if o.style == "aloha" then
+			lower = o.skin
+		elseif o.style == "tank" then
+			upper, lower = o.skin, o.skin
+		end
+		setColor(
+			model,
+			side .. "UpperArm",
+			upper,
+			upper == o.skin and Enum.Material.SmoothPlastic or Enum.Material.Fabric
+		)
+		setColor(
+			model,
+			side .. "LowerArm",
+			lower,
+			lower == o.skin and Enum.Material.SmoothPlastic or Enum.Material.Fabric
+		)
+		setColor(model, side .. "Hand", o.skin)
+		local legColor = o.style == "coat" and o.top or o.legs
+		setColor(model, side .. "UpperLeg", legColor, Enum.Material.Fabric)
+		setColor(model, side .. "LowerLeg", o.legs, Enum.Material.Fabric)
+		setColor(model, side .. "Foot", o.style == "kimono" and Color3.fromRGB(90, 70, 50) or BLACK)
+		-- ジャージの袖と脚の2本線
+		if o.style == "jersey" then
+			for _, part in ipairs({ side .. "UpperArm", side .. "LowerArm", side .. "UpperLeg", side .. "LowerLeg" }) do
+				local p = model:FindFirstChild(part)
+				if p and p:IsA("BasePart") then
+					local g = canvas(p, side == "Left" and Enum.NormalId.Left or Enum.NormalId.Right)
+					box(g, 0.4, 0.5, 0.08, 1, o.accent or WHITE)
+					box(g, 0.6, 0.5, 0.08, 1, o.accent or WHITE)
+				end
+			end
+		end
+		-- 入れ墨（肌が見えている腕に）
+		if o.tattoo then
+			for _, a in ipairs(ARMS) do
+				local p = model:FindFirstChild(side .. a)
+				if p and p:IsA("BasePart") and p.Color == o.skin then
+					tattooSleeve(p)
+				end
+			end
+		end
+	end
+
+	if ut then
+		drawTorso(ut, o)
+		-- 金のネックレス（首元から胸へ V の形に垂れる）
+		if o.chain then
+			local s = ut.Size
+			local z = -s.Z / 2 - 0.03
+			local top = s.Y / 2
+			for _, side in ipairs({ -1, 1 }) do
+				local link = prop(
+					model,
+					ut,
+					Vector3.new(0.07, 0.5, 0.05),
+					CFrame.new(side * 0.15, top - 0.2, z) * CFrame.Angles(0, 0, side * 0.55),
+					GOLD,
+					Enum.Material.Metal
+				)
+				link.Reflectance = 0.25
+			end
+			local pendant =
+				prop(model, ut, Vector3.new(0.16, 0.2, 0.05), CFrame.new(0, top - 0.48, z), GOLD, Enum.Material.Metal)
+			pendant.Reflectance = 0.25
+		end
+	end
+	-- 着物の帯
+	if lt and o.style == "kimono" then
+		local s = lt.Size
+		prop(
+			model,
+			lt,
+			Vector3.new(s.X + 0.08, 0.38, s.Z + 0.08),
+			CFrame.new(0, 0.12, 0),
+			o.accent or GOLD,
+			Enum.Material.Fabric
+		)
+	end
+
+	if head then
+		local s = head.Size
+		local hx, hy, hz = s.X, s.Y, s.Z
+		-- 髪型
+		local hc = o.hairColor or BLACK
+		if o.hair == "punch" then
+			-- パンチパーマ：細かい凸凹の黒い頭
+			prop(
+				model,
+				head,
+				Vector3.new(hx * 1.04, hy * 0.34, hz * 1.04),
+				CFrame.new(0, hy * 0.36, 0.02),
+				hc,
+				Enum.Material.Pebble
+			)
+		elseif o.hair == "slick" then
+			-- オールバック：つやのある髪を後ろへ
+			local top =
+				prop(model, head, Vector3.new(hx * 1.02, hy * 0.22, hz * 1.04), CFrame.new(0, hy * 0.42, 0.04), hc)
+			top.Reflectance = 0.2
+			prop(model, head, Vector3.new(hx * 1.02, hy * 0.5, 0.12), CFrame.new(0, hy * 0.2, hz / 2 + 0.03), hc)
+		elseif o.hair == "regent" then
+			-- リーゼント：前に大きく張り出す
+			prop(model, head, Vector3.new(hx * 1.02, hy * 0.22, hz * 1.02), CFrame.new(0, hy * 0.42, 0.02), hc)
+			local pomp = prop(
+				model,
+				head,
+				Vector3.new(hx * 0.72, hy * 0.32, hz * 0.6),
+				CFrame.new(0, hy * 0.52, -hz * 0.48) * CFrame.Angles(0.25, 0, 0),
+				hc
+			)
+			pomp.Reflectance = 0.15
+		end
+		-- 帽子
+		if o.hat == "fedora" then
+			local hcol = o.hatColor or BLACK
+			prop(
+				model,
+				head,
+				Vector3.new(hx * 1.6, 0.07, hz * 1.6),
+				CFrame.new(0, hy * 0.48, 0),
+				hcol,
+				Enum.Material.Fabric
+			)
+			prop(
+				model,
+				head,
+				Vector3.new(hx * 0.98, hy * 0.42, hz * 0.98),
+				CFrame.new(0, hy * 0.7, 0),
+				hcol,
+				Enum.Material.Fabric
+			)
+			prop(
+				model,
+				head,
+				Vector3.new(hx * 1.0, 0.12, hz * 1.0),
+				CFrame.new(0, hy * 0.55, 0),
+				Color3.fromRGB(110, 20, 25),
+				Enum.Material.Fabric
+			)
+		elseif o.hat == "band" then
+			-- 鉢巻（後ろで結ぶ）
+			local band = prop(
+				model,
+				head,
+				Vector3.new(hx * 1.05, 0.24, hz * 1.05),
+				CFrame.new(0, hy * 0.3, 0),
+				WHITE,
+				Enum.Material.Fabric
+			)
+			prop(
+				model,
+				head,
+				Vector3.new(0.3, 0.2, 0.3),
+				CFrame.new(0, hy * 0.28, hz * 0.6),
+				WHITE,
+				Enum.Material.Fabric
+			)
+			local g = canvas(band, Enum.NormalId.Front)
+			local t = Instance.new("TextLabel")
+			t.BackgroundTransparency = 1
+			t.Size = UDim2.fromScale(1, 1)
+			t.Text = "喧嘩上等"
+			t.TextScaled = true
+			t.Font = Enum.Font.GothamBlack
+			t.TextColor3 = Color3.fromRGB(170, 20, 25)
+			t.Parent = g
+		end
+		-- 眼鏡
+		if o.glasses == "shades" then
+			local g = prop(
+				model,
+				head,
+				Vector3.new(hx * 0.84, 0.24, 0.08),
+				CFrame.new(0, hy * 0.1, -hz / 2 - 0.03),
+				Color3.fromRGB(10, 10, 12),
+				Enum.Material.Glass
+			)
+			g.Reflectance = 0.35
+			prop(
+				model,
+				head,
+				Vector3.new(0.05, 0.06, hz * 0.55),
+				CFrame.new(hx * 0.45, hy * 0.12, -hz * 0.22),
+				Color3.fromRGB(15, 15, 15)
+			)
+			prop(
+				model,
+				head,
+				Vector3.new(0.05, 0.06, hz * 0.55),
+				CFrame.new(-hx * 0.45, hy * 0.12, -hz * 0.22),
+				Color3.fromRGB(15, 15, 15)
+			)
+		elseif o.glasses == "tint" then
+			-- 薄い色の入った眼鏡（金の縁）
+			local g = prop(
+				model,
+				head,
+				Vector3.new(hx * 0.8, 0.28, 0.06),
+				CFrame.new(0, hy * 0.1, -hz / 2 - 0.03),
+				Color3.fromRGB(120, 70, 40),
+				Enum.Material.Glass
+			)
+			g.Transparency = 0.25
+			prop(
+				model,
+				head,
+				Vector3.new(hx * 0.82, 0.04, 0.07),
+				CFrame.new(0, hy * 0.1 + 0.15, -hz / 2 - 0.035),
+				GOLD,
+				Enum.Material.Metal
+			)
+		end
+		-- 顔の傷・楊枝
+		if o.scar then
+			prop(
+				model,
+				head,
+				Vector3.new(0.05, hy * 0.45, 0.03),
+				CFrame.new(-hx * 0.2, hy * 0.02, -hz / 2 - 0.02) * CFrame.Angles(0, 0, 0.5),
+				Color3.new(o.skin.R * 0.7, o.skin.G * 0.55, o.skin.B * 0.55)
+			)
+		end
+		if o.toothpick then
+			prop(
+				model,
+				head,
+				Vector3.new(0.04, 0.04, 0.4),
+				CFrame.new(hx * 0.12, -hy * 0.28, -hz / 2 - 0.15) * CFrame.Angles(0.2, 0.4, 0),
+				Color3.fromRGB(225, 205, 160),
+				Enum.Material.Wood
+			)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- 子分に武器を持たせる（見た目だけ。強さはサーバーの数字で決まる）
+--------------------------------------------------------------------------------
+function Looks.holdProp(model: Model, kind: string?)
+	local old = model:FindFirstChild("HeldProp")
+	if old then
+		old:Destroy()
+	end
+	local hand = model:FindFirstChild("RightHand") :: BasePart?
+	if not kind or not hand then
+		return
+	end
+	-- 手から前・少し下に向けて持つ
+	local function piece(size: Vector3, along: number, color: Color3, material: Enum.Material)
+		local dir = Vector3.new(0, -0.55, -0.83)
+		local origin = Vector3.new(0, -0.15, 0)
+		local center = origin + dir * along
+		local cf = CFrame.lookAt(center, center + dir)
+		local p = prop(model, hand, size, cf, color, material)
+		p.Name = "HeldPropPart"
+		return p
+	end
+	local folder = Instance.new("Model")
+	folder.Name = "HeldProp"
+	local parts = {}
+	if kind == "Bat" then
+		table.insert(
+			parts,
+			piece(Vector3.new(0.26, 0.26, 3.2), 1.4, Color3.fromRGB(190, 195, 200), Enum.Material.Metal)
+		)
+		table.insert(parts, piece(Vector3.new(0.3, 0.3, 0.8), 0.1, BLACK, Enum.Material.Fabric))
+	elseif kind == "Dosu" then
+		-- ドス（白鞘の短刀）
+		table.insert(
+			parts,
+			piece(Vector3.new(0.18, 0.24, 0.7), 0.05, Color3.fromRGB(225, 215, 190), Enum.Material.Wood)
+		)
+		table.insert(
+			parts,
+			piece(Vector3.new(0.06, 0.2, 1.4), 1.05, Color3.fromRGB(210, 215, 220), Enum.Material.Metal)
+		)
+	elseif kind == "Katana" then
+		table.insert(parts, piece(Vector3.new(0.22, 0.26, 1.0), 0.15, Color3.fromRGB(30, 24, 22), Enum.Material.Fabric))
+		table.insert(parts, piece(Vector3.new(0.1, 0.62, 0.62), 0.68, GOLD, Enum.Material.Metal))
+		table.insert(
+			parts,
+			piece(Vector3.new(0.08, 0.24, 3.6), 2.5, Color3.fromRGB(215, 220, 228), Enum.Material.Metal)
+		)
+	end
+	folder.Parent = model
+	for _, p in ipairs(parts) do
+		p.Parent = folder
+	end
+end
+
+return Looks
+]]></ProtectedString></Properties></Item><Item class="Script" referent="RBX00000006"><Properties><string name="Name">MafiaServer</string><ProtectedString name="Source"><![CDATA[--[[
 	MafiaServer (Script)
 	置き場所: ServerScriptService > MafiaServer
 
@@ -6029,12 +6768,15 @@ return World
 ]]
 
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TextService = game:GetService("TextService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 
 local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
 local World = require(script.Parent:WaitForChild("MafiaWorld"))
+local Looks = require(script.Parent:WaitForChild("MafiaLooks"))
 local Text = Config.Text
 
 Players.CharacterAutoLoads = false
@@ -6063,6 +6805,7 @@ local R = {
 	OpenShop = newRemote("RemoteEvent", "OpenShop"),
 	Parry = newRemote("RemoteEvent", "Parry"),
 	Sprint = newRemote("RemoteEvent", "Sprint"), -- Shift で走る
+	Hench = newRemote("RemoteFunction", "Hench"), -- 子分を育てる・名前を付ける
 	Sakazuki = newRemote("RemoteEvent", "Sakazuki"), -- 盃（同盟）
 	Event = newRemote("RemoteEvent", "Event"), -- 街のイベント
 	Promote = newRemote("RemoteFunction", "Promote"),
@@ -6214,32 +6957,11 @@ local ANIMS = {
 	idle = "rbxassetid://507766666",
 	walk = "rbxassetid://507777826",
 }
-local SKINS = {
-	Color3.fromRGB(234, 190, 155),
-	Color3.fromRGB(214, 165, 125),
-	Color3.fromRGB(190, 140, 105),
-	Color3.fromRGB(245, 205, 170),
-}
 local npcs = {} -- [model] = npc（戦うNPCだけ）
 
+-- 役ごとの服装（中身は MafiaLooks）
 local function lookFor(role)
-	local skin = SKINS[math.random(#SKINS)]
-	if role == "Thug" then
-		local tops = {
-			Color3.fromRGB(205, 205, 205),
-			Color3.fromRGB(180, 40, 40),
-			Color3.fromRGB(215, 170, 40),
-			Color3.fromRGB(60, 120, 180),
-		}
-		return { skin = skin, top = tops[math.random(#tops)], legs = Color3.fromRGB(45, 45, 55) }
-	elseif role == "Guard" then
-		return { skin = skin, top = Color3.fromRGB(30, 40, 70), legs = Color3.fromRGB(30, 40, 70), glasses = true }
-	elseif role == "Raider" then
-		return { skin = skin, top = Color3.fromRGB(22, 22, 26), legs = Color3.fromRGB(22, 22, 26), glasses = true }
-	elseif role == "Merchant" then
-		return { skin = skin, top = Color3.fromRGB(72, 56, 40), legs = Color3.fromRGB(40, 35, 30), glasses = true }
-	end
-	return { skin = skin, top = Color3.fromRGB(18, 18, 20), legs = Color3.fromRGB(18, 18, 20) }
+	return Looks.outfit(role)
 end
 
 local function buildRig(colors)
@@ -6291,28 +7013,6 @@ local function buildRig(colors)
 	return m
 end
 
-local function addGlasses(model)
-	local head = model:FindFirstChild("Head")
-	if not head then
-		return
-	end
-	local g = Instance.new("Part")
-	g.Name = "Shades"
-	g.Size = Vector3.new(head.Size.X * 0.8, 0.22, 0.12)
-	g.Color = Color3.fromRGB(10, 10, 12)
-	g.Material = Enum.Material.Glass
-	g.Reflectance = 0.3
-	g.CanCollide = false
-	g.CanQuery = false
-	g.Massless = true
-	g.CFrame = head.CFrame * CFrame.new(0, head.Size.Y * 0.1, -head.Size.Z * 0.5)
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = head
-	weld.Part1 = g
-	weld.Parent = g
-	g.Parent = model
-end
-
 local function floorAt(pos)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -6341,7 +7041,7 @@ end
 -- （中で待つことがあるので、呼ぶ側は task.spawn の中で呼ぶ）
 local function spawnNPC(role, cf, opts)
 	opts = opts or {}
-	local stats = Config.NPC[role]
+	local stats = opts.stats or Config.NPC[role]
 	local colors = opts.colors or lookFor(role)
 	local model = buildRig(colors)
 	model.Name = opts.name or role
@@ -6365,9 +7065,8 @@ local function spawnNPC(role, cf, opts)
 		hum.MaxHealth = math.huge
 		hum.Health = math.huge
 	end
-	if colors.glasses then
-		addGlasses(model)
-	end
+	-- 服・髪・帽子・眼鏡・入れ墨（MafiaLooks）
+	pcall(Looks.dress, model, colors)
 
 	local y = floorAt(cf.Position)
 	local standCF = CFrame.new(cf.Position.X, y, cf.Position.Z)
@@ -6896,15 +7595,9 @@ local function makeTool(weaponId)
 	tool.CanBeDropped = false
 	tool:SetAttribute("WeaponId", weaponId)
 	if weaponId == "Fists" then
-		-- 見えない持ち手（道具を手に持たせるため。殴る動きは MafiaClient の「モーション」が付ける）
-		local h = Instance.new("Part")
-		h.Name = "Handle"
-		h.Size = Vector3.new(0.2, 0.2, 0.2)
-		h.Transparency = 1
-		h.CanCollide = false
-		h.CanQuery = false
-		h.Massless = true
-		h.Parent = tool
+		-- 素手は持ち手なし（持ち手があると Roblox 標準の「道具を持つ腕」のポーズになってしまう）。
+		-- 殴る動きは MafiaClient の「モーション」が付ける
+		tool.RequiresHandle = false
 	elseif weaponId == "Bokuto" then
 		local h = Instance.new("Part")
 		h.Name = "Handle"
@@ -7307,6 +8000,58 @@ local function henchState(player)
 	return hs
 end
 
+-- 子分ひとりひとりの記録（名前・体力Lv・腕っぷしLv・武器・見た目の種）。セーブされる
+type HenchInfo = { name: string, hp: number, pow: number, weapon: string, seed: number }
+local henchData: { [Player]: { HenchInfo } } = {}
+
+local function henchWeapon(id: string?)
+	for _, w in ipairs(Config.HenchWeapons) do
+		if w.id == id then
+			return w
+		end
+	end
+	return Config.HenchWeapons[1]
+end
+local function henchList(player: Player): { HenchInfo }
+	local list = henchData[player]
+	if not list then
+		list = {}
+		henchData[player] = list
+	end
+	return list
+end
+local function newHenchInfo(player: Player): HenchInfo
+	local used = {}
+	for _, h in ipairs(henchList(player)) do
+		used[h.name] = true
+	end
+	local names = {}
+	for _, n in ipairs(Config.HENCH_NAMES) do
+		if not used[n] then
+			table.insert(names, n)
+		end
+	end
+	local name = #names > 0 and names[math.random(#names)] or Config.HENCH_NAMES[1]
+	return { name = name, hp = 1, pow = 1, weapon = "Fists", seed = math.random(1, 100000) }
+end
+-- 画面（子分パネル）に送る：属性に JSON で入れる
+local function publishHench(player: Player)
+	player:SetAttribute("HenchData", HttpService:JSONEncode(henchList(player)))
+end
+local function henchTier(h: HenchInfo): number
+	local sum = h.hp + h.pow
+	return sum >= Config.HENCH_TIER_AT[2] and 3 or (sum >= Config.HENCH_TIER_AT[1] and 2 or 1)
+end
+local function henchStats(h: HenchInfo)
+	local base = Config.NPC.Henchman
+	local w = henchWeapon(h.weapon)
+	local stats = table.clone(base)
+	stats.hp = Config.HENCH_HP[h.hp] or base.hp
+	stats.damage = math.floor(w.damage * (Config.HENCH_POWER[h.pow] or 1) + 0.5)
+	stats.cooldown = w.cooldown
+	return stats
+end
+
 local function henchAlive(player)
 	local hs = henchmen[player]
 	if not hs then
@@ -7338,14 +8083,15 @@ local function spawnHenchman(player)
 		while used[slot] do
 			slot += 1
 		end
-		local colors = lookFor("Family")
-		local c = plot.family.color
-		colors.top = Color3.new(c.R * 0.3, c.G * 0.3, c.B * 0.3)
-		colors.glasses = math.random() < 0.5
+		local info = henchList(player)[slot] or newHenchInfo(player)
+		henchList(player)[slot] = info
+		local colors =
+			Looks.outfit("Henchman", { tier = henchTier(info), familyColor = plot.family.color, seed = info.seed })
 		local cf = plot.hq.spawn.CFrame * CFrame.new(slot * 2 - 4, 0, 2)
 		local npc = spawnNPC("Henchman", cf, {
-			display = plot.family.kanji .. " 子分",
+			display = plot.family.kanji .. " " .. info.name,
 			colors = colors,
+			stats = henchStats(info),
 			hostile = false,
 			onDied = function()
 				if player.Parent then
@@ -7365,6 +8111,7 @@ local function spawnHenchman(player)
 		npc.owner = player
 		npc.slot = slot
 		npc.model:SetAttribute("OwnerUserId", player.UserId)
+		pcall(Looks.holdProp, npc.model, info.weapon ~= "Fists" and info.weapon or nil)
 		table.insert(hs.list, npc)
 	end)
 end
@@ -7389,9 +8136,122 @@ local function recruitHenchman(player)
 		return
 	end
 	addMoney(player, -Config.HENCHMAN_COST)
+	local list = henchList(player)
+	if #list < owned + 1 then
+		table.insert(list, newHenchInfo(player))
+	end
+	publishHench(player)
 	player:SetAttribute("Henchmen", owned + 1)
 	spawnHenchman(player)
 	toast(player, Text.recruited:format(owned + 1, max), "good")
+end
+
+-- 育てた子分を、今いる子分にすぐ反映する（体力・強さ・名前・服・武器）
+local function refreshHenchman(player: Player, slot: number)
+	local info = henchList(player)[slot]
+	local plot = plotOf(player)
+	if not info then
+		return
+	end
+	for _, npc in ipairs(henchAlive(player)) do
+		if npc.slot == slot then
+			local stats = henchStats(info)
+			local ratio = npc.hum.Health / math.max(npc.hum.MaxHealth, 1)
+			npc.stats = stats
+			npc.hum.MaxHealth = stats.hp
+			npc.hum.Health = math.max(1, stats.hp * ratio)
+			if plot then
+				npc.hum.DisplayName = plot.family.kanji .. " " .. info.name
+				local colors = Looks.outfit(
+					"Henchman",
+					{ tier = henchTier(info), familyColor = plot.family.color, seed = info.seed }
+				)
+				pcall(Looks.dress, npc.model, colors)
+			end
+			pcall(Looks.holdProp, npc.model, info.weapon ~= "Fists" and info.weapon or nil)
+		end
+	end
+end
+
+-- 子分の名前：Roblox の文字フィルターを通してから使う（通らない・失敗したら使わない）
+local function filterName(player: Player, text: string): string?
+	local ok, result = pcall(function()
+		local f = TextService:FilterStringAsync(text, player.UserId)
+		return f:GetNonChatStringForBroadcastAsync()
+	end)
+	if not ok or type(result) ~= "string" or result == "" or string.find(result, "#", 1, true) then
+		return nil
+	end
+	return result
+end
+
+-- 子分パネルからの操作。返り値：成功したか, 表示する文
+R.Hench.OnServerInvoke = function(player, action, slot, arg)
+	if type(action) ~= "string" or type(slot) ~= "number" then
+		return false, "Bad request"
+	end
+	slot = math.floor(slot)
+	local list = henchList(player)
+	local info = list[slot]
+	if not info or slot > (player:GetAttribute("Henchmen") or 0) then
+		return false, "No henchman there"
+	end
+	if action == "upgrade" then
+		local key = arg == "hp" and "hp" or (arg == "power" and "pow" or nil)
+		if not key then
+			return false, "Bad request"
+		end
+		local lv = info[key]
+		if lv >= Config.HENCH_LEVEL_MAX then
+			return false, "Already at max level"
+		end
+		local cost = Config.HENCH_UPGRADE_COST[lv + 1]
+		if getMoney(player) < cost then
+			return false, Text.notEnoughMoney
+		end
+		addMoney(player, -cost)
+		info[key] = lv + 1
+		publishHench(player)
+		refreshHenchman(player, slot)
+		return true, string.format("%s: %s Lv%d", info.name, key == "hp" and "HP" or "Power", lv + 1)
+	elseif action == "weapon" then
+		local w = type(arg) == "string" and henchWeapon(arg)
+		if not w or w.id ~= arg then
+			return false, "Bad request"
+		end
+		if w.id == info.weapon then
+			return false, "Already holding that"
+		end
+		if getRank(player) < w.minRank then
+			return false, "Needs rank " .. Config.Ranks[w.minRank].id
+		end
+		if getMoney(player) < w.price then
+			return false, Text.notEnoughMoney
+		end
+		addMoney(player, -w.price)
+		info.weapon = w.id
+		publishHench(player)
+		refreshHenchman(player, slot)
+		return true, string.format("%s now carries: %s", info.name, w.name)
+	elseif action == "rename" then
+		if type(arg) ~= "string" then
+			return false, "Bad request"
+		end
+		local text = arg:gsub("^%s+", ""):gsub("%s+$", ""):gsub("[%c]", "")
+		local len = utf8.len(text)
+		if not len or len < 1 or len > Config.HENCH_NAME_MAX then
+			return false, string.format("Names are 1-%d characters", Config.HENCH_NAME_MAX)
+		end
+		local name = filterName(player, text)
+		if not name then
+			return false, "That name can't be used"
+		end
+		info.name = name
+		publishHench(player)
+		refreshHenchman(player, slot)
+		return true, "Renamed: " .. name
+	end
+	return false, "Bad request"
 end
 
 -- 親分が殴られたら、子分がその相手に向かう
@@ -7529,23 +8389,19 @@ local function buildPlotHQ(plot)
 		local list = {}
 		local nextRank = Config.Ranks[rank + 1]
 		if nextRank then
-			table.insert(list, { key = "mentor", display = mentorName(nextRank, plot), talk = true })
+			table.insert(list, { key = "mentor", look = "Aniki", display = mentorName(nextRank, plot), talk = true })
 		end
 		if level >= 2 then
-			table.insert(
-				list,
-				{ key = "boss", display = "組長 " .. plot.family.boss, glasses = true, recruit = true }
-			)
+			table.insert(list, { key = "boss", look = "Boss", display = "組長 " .. plot.family.boss, recruit = true })
 		end
 		if level >= 3 then
-			table.insert(list, { key = "guard", display = plot.family.kanji .. " 組員" })
+			table.insert(list, { key = "guard", look = "Kumiin", display = plot.family.kanji .. " 組員" })
 		end
 		for _, entry in ipairs(list) do
 			if plot.token ~= token then
 				return
 			end
-			local colors = lookFor("Family")
-			colors.glasses = entry.glasses
+			local colors = lookFor(entry.look)
 			local npc =
 				spawnNPC("Family", hq.npc[entry.key], { anchored = true, display = entry.display, colors = colors })
 			if plot.token ~= token then
@@ -8261,6 +9117,8 @@ local function saveData(player)
 	for _, k in ipairs(SAVED_FLAGS) do
 		data[k] = player:GetAttribute(k) == true
 	end
+	-- 子分（名前・レベル・武器）は JSON の文字にして入れる
+	data.HenchData = HttpService:JSONEncode(henchList(player))
 	local ok, err = storeCall(function()
 		store:SetAsync("u" .. player.UserId, data)
 	end)
@@ -8285,6 +9143,34 @@ local function applyData(player, data)
 	end
 	player:SetAttribute("Rank", math.clamp(math.floor(player:GetAttribute("Rank") or 1), 1, #Config.Ranks))
 	player:SetAttribute("Henchmen", math.min(player:GetAttribute("Henchmen") or 0, henchMax(player)))
+	-- 子分の記録を読む（壊れていたら使わない）。名前はもう一度文字フィルターを通す
+	local list = {}
+	if type(data.HenchData) == "string" then
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(data.HenchData)
+		end)
+		if ok and type(decoded) == "table" then
+			for _, h in ipairs(decoded) do
+				if type(h) == "table" and #list < 8 then
+					local info = newHenchInfo(player)
+					info.hp = math.clamp(math.floor(tonumber(h.hp) or 1), 1, Config.HENCH_LEVEL_MAX)
+					info.pow = math.clamp(math.floor(tonumber(h.pow) or 1), 1, Config.HENCH_LEVEL_MAX)
+					info.weapon = henchWeapon(h.weapon).id
+					info.seed = math.floor(tonumber(h.seed) or info.seed)
+					if type(h.name) == "string" and h.name ~= "" then
+						info.name = filterName(player, h.name) or info.name
+					end
+					table.insert(list, info)
+				end
+			end
+		end
+	end
+	henchData[player] = list
+	-- 前のセーブ（数だけ）からの引き継ぎ：足りない分は新しい子分
+	while #list < (player:GetAttribute("Henchmen") or 0) do
+		table.insert(list, newHenchInfo(player))
+	end
+	publishHench(player)
 	for id, w in pairs(Config.Weapons) do
 		if w.ownAttr and player:GetAttribute(w.ownAttr) then
 			grantWeapon(player, id)
@@ -8530,6 +9416,7 @@ local function onPlayerAdded(player)
 	if not player.Parent then
 		return
 	end
+	publishHench(player)
 
 	local plot
 	for _, p in ipairs(plots) do
@@ -8564,6 +9451,7 @@ local function onPlayerRemoving(player)
 	saveData(player)
 	loaded[player] = nil
 	clearHenchmen(player)
+	henchData[player] = nil
 	breakSakazuki(player, true)
 	invites[player] = nil
 	for target, inv in pairs(invites) do
@@ -8864,7 +9752,7 @@ task.spawn(function()
 end)
 
 print("[Mafia] Server ready")
-]]></ProtectedString></Properties></Item></Item><Item class="StarterPlayer" referent="RBX00000009"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000008"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX00000007"><Properties><string name="Name">MafiaClient</string><ProtectedString name="Source"><![CDATA[--[[
+]]></ProtectedString></Properties></Item></Item><Item class="StarterPlayer" referent="RBX0000000A"><Properties><string name="Name">StarterPlayer</string></Properties><Item class="StarterPlayerScripts" referent="RBX00000009"><Properties><string name="Name">StarterPlayerScripts</string></Properties><Item class="LocalScript" referent="RBX00000008"><Properties><string name="Name">MafiaClient</string><ProtectedString name="Source"><![CDATA[--[[
 	MafiaClient (LocalScript)
 	置き場所: StarterPlayer > StarterPlayerScripts > MafiaClient
 
@@ -8883,6 +9771,7 @@ local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
 local SoundService = game:GetService("SoundService")
 local Lighting = game:GetService("Lighting")
+local HttpService = game:GetService("HttpService")
 
 local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
 local Text = Config.Text
@@ -8903,6 +9792,7 @@ for _, name in ipairs({
 	"OpenShop",
 	"Parry",
 	"Sprint",
+	"Hench",
 	"Sakazuki",
 	"Event",
 	"Promote",
@@ -10785,6 +11675,253 @@ player.ChildAdded:Connect(function(c)
 end)
 
 --------------------------------------------------------------------------------
+-- 子分パネル（育てる・武器を持たせる・名前を付ける）
+--------------------------------------------------------------------------------
+local henchButton = button(gui, {
+	Name = "HenchButton",
+	Size = UDim2.fromOffset(140, 28),
+	Position = UDim2.new(0, 12, 0.26, 130),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.25,
+	TextSize = 13,
+	Text = "HENCHMEN",
+	Visible = false,
+})
+local henchPanel = new("Frame", {
+	Name = "HenchPanel",
+	Size = UDim2.fromOffset(540, 440),
+	Position = UDim2.new(0.5, -270, 0.5, -220),
+	BackgroundColor3 = COLORS.panel,
+	BackgroundTransparency = 0.05,
+	Visible = false,
+	ZIndex = 5,
+}, gui)
+corner(henchPanel, 8)
+new(
+	"Frame",
+	{ Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = COLORS.red, BorderSizePixel = 0, ZIndex = 5 },
+	henchPanel
+)
+textLabel(henchPanel, {
+	Position = UDim2.fromOffset(18, 10),
+	Size = UDim2.new(1, -80, 0, 30),
+	Text = "YOUR HENCHMEN  子分",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 20,
+	ZIndex = 5,
+})
+local henchHint = textLabel(henchPanel, {
+	Position = UDim2.fromOffset(18, 40),
+	Size = UDim2.new(1, -36, 0, 18),
+	Text = "Hire more from your boss at the HQ (T). Upgrades show on them right away.",
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(190, 190, 190),
+	ZIndex = 5,
+})
+local henchClose = button(henchPanel, {
+	Size = UDim2.fromOffset(36, 30),
+	Position = UDim2.new(1, -46, 0, 10),
+	Text = "X",
+	TextSize = 16,
+	ZIndex = 5,
+})
+local henchList = new("Frame", {
+	Position = UDim2.fromOffset(14, 66),
+	Size = UDim2.new(1, -28, 1, -78),
+	BackgroundTransparency = 1,
+	ZIndex = 5,
+}, henchPanel)
+new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, henchList)
+
+local function henchInfos(): { any }
+	local raw = player:GetAttribute("HenchData")
+	if type(raw) ~= "string" then
+		return {}
+	end
+	local ok, list = pcall(function()
+		return HttpService:JSONDecode(raw)
+	end)
+	return ok and type(list) == "table" and list or {}
+end
+local function henchWeaponDef(id)
+	for i, w in ipairs(Config.HenchWeapons) do
+		if w.id == id then
+			return w, i
+		end
+	end
+	return Config.HenchWeapons[1], 1
+end
+
+local henchBusy = false
+local function henchAction(slot: number, action: string, arg: any)
+	if henchBusy then
+		return
+	end
+	henchBusy = true
+	local ok, okResult, msg = pcall(function()
+		return R.Hench:InvokeServer(action, slot, arg)
+	end)
+	henchBusy = false
+	if ok then
+		toast(tostring(msg or ""), okResult and "good" or "bad")
+		if okResult then
+			playUI(SFX.cash, 0.5, 1.2)
+		end
+	end
+end
+
+local function renderHench()
+	for _, c in ipairs(henchList:GetChildren()) do
+		if not c:IsA("UIListLayout") then
+			c:Destroy()
+		end
+	end
+	local infos = henchInfos()
+	local owned = player:GetAttribute("Henchmen") or 0
+	henchButton.Visible = owned > 0
+	henchButton.Text = "HENCHMEN (" .. owned .. ")"
+	henchHint.Visible = true
+	for slot = 1, math.min(owned, #infos) do
+		local h = infos[slot]
+		local card = new("Frame", {
+			Name = "HenchCard",
+			LayoutOrder = slot,
+			Size = UDim2.new(1, 0, 0, 108),
+			BackgroundColor3 = Color3.fromRGB(34, 32, 38),
+			ZIndex = 5,
+		}, henchList)
+		corner(card, 6)
+		local nameLabel = textLabel(card, {
+			Position = UDim2.fromOffset(12, 6),
+			Size = UDim2.fromOffset(250, 28),
+			Text = tostring(h.name),
+			Font = Enum.Font.GothamBlack,
+			TextSize = 20,
+			ZIndex = 6,
+		})
+		-- 名前を付ける（入力欄を出す）
+		local nameBox = new("TextBox", {
+			Name = "NameBox",
+			Position = UDim2.fromOffset(12, 6),
+			Size = UDim2.fromOffset(200, 28),
+			BackgroundColor3 = Color3.fromRGB(240, 240, 240),
+			TextColor3 = Color3.fromRGB(20, 20, 20),
+			Font = Enum.Font.GothamBold,
+			TextSize = 16,
+			Text = tostring(h.name),
+			PlaceholderText = "New name",
+			ClearTextOnFocus = false,
+			Visible = false,
+			ZIndex = 7,
+		}, card)
+		local renameBtn = button(card, {
+			Name = "Rename",
+			Position = UDim2.fromOffset(222, 6),
+			Size = UDim2.fromOffset(84, 28),
+			BackgroundColor3 = Color3.fromRGB(70, 70, 80),
+			TextSize = 12,
+			Text = "RENAME",
+			ZIndex = 6,
+		})
+		renameBtn.Activated:Connect(function()
+			if nameBox.Visible then
+				nameBox.Visible = false
+				nameLabel.Visible = true
+				renameBtn.Text = "RENAME"
+				local text = nameBox.Text
+				if text ~= h.name then
+					henchAction(slot, "rename", text)
+				end
+			else
+				nameBox.Visible = true
+				nameLabel.Visible = false
+				renameBtn.Text = "OK"
+				nameBox:CaptureFocus()
+			end
+		end)
+		local w, wi = henchWeaponDef(h.weapon)
+		local stats = string.format(
+			"HP Lv%d (%d)   Power Lv%d (x%.2f)   Weapon: %s %s",
+			h.hp,
+			Config.HENCH_HP[h.hp] or 0,
+			h.pow,
+			Config.HENCH_POWER[h.pow] or 1,
+			w.name,
+			w.kanji
+		)
+		textLabel(card, {
+			Position = UDim2.fromOffset(12, 38),
+			Size = UDim2.new(1, -24, 0, 20),
+			Text = stats,
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(210, 210, 210),
+			ZIndex = 6,
+		})
+		local function upButton(x: number, label: string, key: string, lv: number)
+			local maxed = lv >= Config.HENCH_LEVEL_MAX
+			local b = button(card, {
+				Name = "Up" .. key,
+				Position = UDim2.fromOffset(x, 66),
+				Size = UDim2.fromOffset(158, 32),
+				TextSize = 13,
+				BackgroundColor3 = maxed and Color3.fromRGB(60, 60, 64) or COLORS.red,
+				Text = maxed and (label .. " MAX")
+					or string.format("+%s  ¥%s", label, Config.FormatMoney(Config.HENCH_UPGRADE_COST[lv + 1])),
+				ZIndex = 6,
+			})
+			b.Activated:Connect(function()
+				if not maxed then
+					henchAction(slot, "upgrade", key)
+				end
+			end)
+		end
+		upButton(12, "HP", "hp", h.hp)
+		upButton(176, "POWER", "power", h.pow)
+		local nextW = Config.HenchWeapons[wi + 1]
+		local wb = button(card, {
+			Name = "UpWeapon",
+			Position = UDim2.fromOffset(340, 66),
+			Size = UDim2.fromOffset(158, 32),
+			TextSize = 12,
+			BackgroundColor3 = nextW and Color3.fromRGB(150, 110, 30) or Color3.fromRGB(60, 60, 64),
+			Text = nextW and string.format("%s  ¥%s", nextW.name, Config.FormatMoney(nextW.price)) or "BEST WEAPON",
+			ZIndex = 6,
+		})
+		wb.Activated:Connect(function()
+			if nextW then
+				henchAction(slot, "weapon", nextW.id)
+			end
+		end)
+	end
+	if owned == 0 then
+		textLabel(henchList, {
+			Name = "Empty",
+			Size = UDim2.new(1, 0, 0, 40),
+			Text = "No henchmen yet. Reach 兄貴分 and hire one from your boss (T).",
+			TextSize = 14,
+			ZIndex = 6,
+		})
+	end
+end
+henchButton.Activated:Connect(function()
+	henchPanel.Visible = not henchPanel.Visible
+	if henchPanel.Visible then
+		renderHench()
+	end
+	playUI(SFX.ui, 0.4, 1)
+end)
+henchClose.Activated:Connect(function()
+	henchPanel.Visible = false
+end)
+player:GetAttributeChangedSignal("HenchData"):Connect(function()
+	if henchPanel.Visible then
+		renderHench()
+	end
+end)
+player:GetAttributeChangedSignal("Henchmen"):Connect(renderHench)
+renderHench()
+
+--------------------------------------------------------------------------------
 -- 走る（Shift / スマホは RUN ボタン / ゲームパッドは左スティック押し込み）
 -- 速さはサーバーが決める（金を担いでいる間は走れない）
 --------------------------------------------------------------------------------
@@ -11026,7 +12163,7 @@ end
 --   HitAt/HitDir/HitHeavy（殴られた）, StaggerUntil（よろけ）, Sprinting（走る）
 -- 振りはどれも「溜め → 当たる → 振り切り」の3段階。NPC も同じ動きなので、溜めを見て受け流せる。
 --------------------------------------------------------------------------------
-type Angles = { number } -- { x, y, z, 下げる量 }
+type Angles = { number } -- { x, y, z, 下げる量, 前へ出る量 }
 type Pose = { [string]: Angles }
 type Move = { Pose } -- { 溜め, 当たる, 振り切り }
 
@@ -11065,7 +12202,7 @@ local function fill(stance: Pose, frames: { Pose }): Move
 	for _, f in ipairs(frames) do
 		for n in pairs(f) do
 			if not stance[n] then
-				stance[n] = { 0, 0, 0, 0 }
+				stance[n] = { 0, 0, 0, 0, 0 }
 			end
 		end
 	end
@@ -11079,72 +12216,126 @@ local function fill(stance: Pose, frames: { Pose }): Move
 	return frames
 end
 
--- 素手：構えは両こぶしをあごの前に
+-- 素手：喧嘩の構え。左足を前に半身になり、こぶしは低め。
+-- 殴るときは腕だけでなく、腰をひねり・踏み込み・後ろ足で押す（体全体で殴る）。
+-- 数字は { 前後の回転, ひねり, 横の傾き, 上下, 前後の移動 }（ラジアン / スタッド）
 local FIST_STANCE: Pose = {
-	RightShoulder = { 1.0, 0, -0.35 },
-	RightElbow = { 1.9, 0, 0 },
-	LeftShoulder = { 1.05, 0, 0.4 },
-	LeftElbow = { 2.0, 0, 0 },
-	Waist = { 0, -0.15, 0 },
-	Neck = { 0, 0.15, 0 },
+	RightShoulder = { 0.95, 0, -0.3 },
+	RightElbow = { 1.85, 0, 0 },
+	LeftShoulder = { 1.1, 0, 0.35 },
+	LeftElbow = { 1.95, 0, 0 },
+	Waist = { 0, -0.2, 0 },
+	Neck = { 0.05, 0.3, 0 },
+	Root = { -0.06, -0.1, 0, -0.12 },
+	LeftHip = { 0.25, 0.1, 0 },
+	LeftKnee = { -0.2, 0, 0 },
+	RightHip = { -0.15, 0.1, 0 },
+	RightKnee = { -0.3, 0, 0 },
 }
 local FIST_MOVES: { Move } = {
-	-- 1: 左ジャブ
-	fill(FIST_STANCE, {
-		{ LeftShoulder = { 0.85, 0, 0.4 }, LeftElbow = { 2.25, 0, 0 }, Waist = { 0.03, -0.05, 0 } },
-		{
-			LeftShoulder = { 1.62, 0, 0.18 },
-			LeftElbow = { 0.08, 0, 0 },
-			Waist = { -0.05, -0.4, 0 },
-			Neck = { 0, 0.3, 0 },
-			Root = { -0.06, 0, 0 },
-		},
-		{ LeftShoulder = { 1.45, 0, 0.25 }, LeftElbow = { 0.5, 0, 0 }, Waist = { -0.03, -0.3, 0 } },
-	}),
-	-- 2: 右フック
-	fill(FIST_STANCE, {
-		{ RightShoulder = { 1.0, 0, 0.55 }, RightElbow = { 1.5, 0, 0 }, Waist = { 0, -0.5, 0 } },
-		{
-			RightShoulder = { 1.55, 0, -0.15 },
-			RightElbow = { 1.35, 0, 0 },
-			Waist = { -0.05, 0.55, 0 },
-			Neck = { 0, -0.4, 0 },
-			Root = { -0.05, 0.1, 0 },
-		},
-		{ RightShoulder = { 1.4, 0, -0.6 }, RightElbow = { 1.4, 0, 0 }, Waist = { -0.03, 0.75, 0 } },
-	}),
-	-- 3: しめのボディブロー（沈み込んで突き上げる）
+	-- 1: 左ジャブ（腰を右にひねって左肩を前へ、前足で踏み込む）
 	fill(FIST_STANCE, {
 		{
-			RightShoulder = { 0.25, 0, 0.2 },
-			RightElbow = { 1.7, 0, 0 },
-			Waist = { 0.05, -0.5, 0 },
-			Root = { -0.12, 0, 0, -0.3 },
-			RightHip = { 0.3, 0, 0 },
-			LeftHip = { 0.3, 0, 0 },
-			RightKnee = { -0.55, 0, 0 },
-			LeftKnee = { -0.55, 0, 0 },
+			LeftShoulder = { 0.85, 0, 0.4 },
+			LeftElbow = { 2.25, 0, 0 },
+			Waist = { 0.03, -0.05, 0 },
+			Root = { 0, 0.05, 0, -0.15 },
+			Neck = { 0.05, 0.05, 0 },
+			RightKnee = { -0.45, 0, 0 },
 		},
 		{
-			RightShoulder = { 1.35, 0, -0.2 },
-			RightElbow = { 0.55, 0, 0 },
-			Waist = { -0.15, 0.5, 0 },
-			Neck = { 0, -0.3, 0 },
-			Root = { -0.25, 0, 0, -0.4 },
-			RightHip = { 0.4, 0, 0 },
-			LeftHip = { 0.35, 0, 0 },
-			RightKnee = { -0.7, 0, 0 },
-			LeftKnee = { -0.6, 0, 0 },
-		},
-		{
-			RightShoulder = { 1.75, 0, -0.25 },
-			RightElbow = { 0.4, 0, 0 },
-			Waist = { -0.05, 0.65, 0 },
-			Root = { -0.15, 0, 0, -0.2 },
-			RightHip = { 0.2, 0, 0 },
-			LeftHip = { 0.2, 0, 0 },
-			RightKnee = { -0.35, 0, 0 },
+			LeftShoulder = { 1.62, 0, 0.15 },
+			LeftElbow = { 0.05, 0, 0 },
+			Waist = { -0.08, -0.5, 0 },
+			Root = { -0.12, -0.3, 0, -0.18, -0.55 },
+			Neck = { 0.08, 0.75, 0 },
+			LeftHip = { 0.5, 0.3, 0 },
 			LeftKnee = { -0.35, 0, 0 },
+			RightHip = { -0.4, 0.3, 0 },
+			RightKnee = { -0.1, 0, 0 },
+		},
+		{
+			LeftShoulder = { 1.4, 0, 0.25 },
+			LeftElbow = { 0.6, 0, 0 },
+			Waist = { -0.05, -0.35, 0 },
+			Root = { -0.08, -0.2, 0, -0.15, -0.35 },
+			Neck = { 0.05, 0.55, 0 },
+		},
+	}),
+	-- 2: 大振りの右フック（後ろに溜めて、腰から回して振り抜く）
+	fill(FIST_STANCE, {
+		{
+			RightShoulder = { 0.85, 0, 0.55 },
+			RightElbow = { 1.6, 0, 0 },
+			Waist = { 0.03, -0.6, 0 },
+			Root = { 0.02, -0.35, 0, -0.2 },
+			Neck = { 0.05, 0.95, 0 },
+			RightHip = { 0.15, 0.35, 0 },
+			RightKnee = { -0.55, 0, 0 },
+			LeftHip = { 0.2, 0.35, 0 },
+		},
+		{
+			RightShoulder = { 1.65, 0, -0.1 },
+			RightElbow = { 1.2, 0, 0 },
+			LeftShoulder = { 0.85, 0, 0.55 },
+			LeftElbow = { 2.15, 0, 0 },
+			Waist = { -0.15, 0.6, 0 },
+			Root = { -0.15, 0.45, 0, -0.2, -0.6 },
+			Neck = { 0.1, -0.9, 0 },
+			RightHip = { -0.45, -0.45, 0 },
+			RightKnee = { -0.1, 0, 0 },
+			LeftHip = { 0.5, -0.45, 0 },
+			LeftKnee = { -0.45, 0, 0 },
+		},
+		{
+			RightShoulder = { 1.3, 0, -0.7 },
+			RightElbow = { 1.3, 0, 0 },
+			LeftShoulder = { 0.85, 0, 0.55 },
+			LeftElbow = { 2.15, 0, 0 },
+			Waist = { -0.1, 0.8, 0 },
+			Root = { -0.12, 0.55, 0, -0.18, -0.5 },
+			Neck = { 0.08, -1.15, 0 },
+			RightHip = { -0.3, -0.55, 0 },
+			LeftHip = { 0.4, -0.55, 0 },
+			LeftKnee = { -0.4, 0, 0 },
+		},
+	}),
+	-- 3: しめのヤクザキック（ひざを抱えて、体を反らして前へ蹴り出す）
+	fill(FIST_STANCE, {
+		{
+			RightHip = { 1.5, 0, 0 },
+			RightKnee = { -1.6, 0, 0 },
+			LeftHip = { -0.2, 0, 0 },
+			LeftKnee = { -0.25, 0, 0 },
+			Root = { 0.15, 0, 0, -0.05 },
+			Waist = { 0.08, 0, 0 },
+			Neck = { -0.15, 0, 0 },
+			RightShoulder = { 0.6, 0, 0.6 },
+			RightElbow = { 1.3, 0, 0 },
+			LeftShoulder = { 0.7, 0, -0.5 },
+			LeftElbow = { 1.2, 0, 0 },
+		},
+		{
+			RightHip = { 1.7, 0, 0 },
+			RightKnee = { -0.05, 0, 0 },
+			LeftHip = { -0.35, 0, 0 },
+			LeftKnee = { -0.15, 0, 0 },
+			Root = { 0.35, 0, 0, 0, -0.45 },
+			Waist = { 0.12, 0, 0 },
+			Neck = { -0.4, 0, 0 },
+			RightShoulder = { -0.3, 0, 0.5 },
+			RightElbow = { 0.6, 0, 0 },
+			LeftShoulder = { 0.4, 0, -0.65 },
+			LeftElbow = { 0.5, 0, 0 },
+		},
+		{
+			RightHip = { 0.9, 0, 0 },
+			RightKnee = { -0.7, 0, 0 },
+			LeftHip = { -0.15, 0, 0 },
+			LeftKnee = { -0.2, 0, 0 },
+			Root = { 0.15, 0, 0, -0.05, -0.3 },
+			Waist = { 0.05, 0, 0 },
+			Neck = { -0.15, 0, 0 },
 		},
 	}),
 }
@@ -11324,6 +12515,7 @@ local function lerpPose(a: Pose, b: Pose, t: number, out: Pose): Pose
 			va[2] + (vb[2] - va[2]) * t,
 			va[3] + (vb[3] - va[3]) * t,
 			(va[4] or 0) + ((vb[4] or 0) - (va[4] or 0)) * t,
+			(va[5] or 0) + ((vb[5] or 0) - (va[5] or 0)) * t,
 		}
 	end
 	return out
@@ -11331,7 +12523,7 @@ end
 local function copyPose(p: Pose): Pose
 	local c = {}
 	for n, a in pairs(p) do
-		c[n] = { a[1], a[2], a[3], a[4] or 0 }
+		c[n] = { a[1], a[2], a[3], a[4] or 0, a[5] or 0 }
 	end
 	return c
 end
@@ -11497,13 +12689,14 @@ end
 local function addTo(add: Pose, n: string, a: Angles, w: number)
 	local o = add[n]
 	if not o then
-		o = { 0, 0, 0, 0 }
+		o = { 0, 0, 0, 0, 0 }
 		add[n] = o
 	end
 	o[1] += a[1] * w
 	o[2] += a[2] * w
 	o[3] += a[3] * w
 	o[4] += (a[4] or 0) * w
+	o[5] += (a[5] or 0) * w
 end
 -- 姿勢を「腕」と「足し分」に分けて入れる。
 -- 腕は後から入れた動きが上に重なる（構え → 振り → 受け流し・銃 → 殴られた の順に呼ぶ）
@@ -11542,7 +12735,7 @@ local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
 	local t = rig.t
 	local add = rig.add
 	for _, a in pairs(add) do
-		a[1], a[2], a[3], a[4] = 0, 0, 0, 0
+		a[1], a[2], a[3], a[4], a[5] = 0, 0, 0, 0, 0
 	end
 	table.clear(armWeights)
 
@@ -11596,7 +12789,8 @@ local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
 		local move = moves[rig.swingN] or moves[1]
 		local base = kind == "blade" and BLADE_STANCE or FIST_STANCE
 		local finisher = rig.swingN == 3 and kind ~= "npc"
-		local st = (t - rig.swingT) / (finisher and 1.25 or 1)
+		-- しめは少しゆっくり（素手のヤクザキックは溜めが大きいのでさらに長め）
+		local st = (t - rig.swingT) / (finisher and (kind == "fists" and 1.5 or 1.25) or 1)
 		local from = rig.swingFrom or base
 		local work = rig.work
 		local pose: Pose?, weight = nil, 1
@@ -11620,6 +12814,13 @@ local function poseRig(rig: Rig, dt: number, root: BasePart, hum: Humanoid)
 	end
 	-- 振りのコマは構えを含んだ形なので、胴の足し分は振りの分だけ構えを減らす
 	apply(rig, stance, rig.stanceW, armWeights, rig.stanceW * (1 - swingW))
+	-- 素手の構えでは、ひざで小さくリズムを取る（止まっていても戦っている感じ）
+	if stance == FIST_STANCE and rig.stanceW > 0.05 then
+		local k = rig.stanceW * (1 - swingW)
+		addTo(add, "Root", { 0, 0, math.sin(t * 6.5) * 0.03, math.sin(t * 13) * 0.05 - 0.03 }, k)
+		addTo(add, "RightKnee", { -0.12 + math.sin(t * 13) * 0.08, 0, 0 }, k)
+		addTo(add, "LeftKnee", { -0.12 + math.sin(t * 13) * 0.08, 0, 0 }, k)
+	end
 	if swingPose then
 		apply(rig, swingPose, swingW, armWeights)
 	end
@@ -11710,8 +12911,8 @@ local function writeJoint(j: Joint, arm: Angles?, armW: number, add: Angles?)
 	if arm and armW > 0.001 then
 		out = out:Lerp(CFrame.Angles(arm[1], arm[2], arm[3]), math.min(armW, 1))
 	end
-	if add and (add[1] ~= 0 or add[2] ~= 0 or add[3] ~= 0 or add[4] ~= 0) then
-		out = out * CFrame.new(0, add[4], 0) * CFrame.Angles(add[1], add[2], add[3])
+	if add and (add[1] ~= 0 or add[2] ~= 0 or add[3] ~= 0 or add[4] ~= 0 or add[5] ~= 0) then
+		out = out * CFrame.new(0, add[4], add[5]) * CFrame.Angles(add[1], add[2], add[3])
 	end
 	j.m.Transform = out
 	j.lastW = out

@@ -3,6 +3,16 @@ local function check(c, msg) if c then print("  ok   " .. msg) else fails += 1; 
 local function tp(p, pos) p.Character:PivotTo(CFrame.new(pos + Vector3.new(0, 3, 0))) end
 local function prompts(action) local o = {} for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("ProximityPrompt") and d.ActionText == action then table.insert(o, d) end end return o end
 local function hench(p) local o = {} for _, m in ipairs(workspace.NPCs:GetChildren()) do if m:GetAttribute("OwnerUserId") == p.UserId and m.Humanoid.Health > 0 then table.insert(o, m) end end return o end
+local function invoke(...)
+	local args = table.pack(...)
+	local res
+	task.spawn(function()
+		res = table.pack(game.ReplicatedStorage.MafiaRemotes.Hench.OnServerInvoke(table.unpack(args, 1, args.n)))
+	end)
+	local n = 0
+	while not res and n < 200 do __run(0.05) n += 1 end
+	return table.unpack(res or {}, 1, res and res.n or 0)
+end
 __runScript(__S.MafiaServer)
 __run(2)
 local Rm = game.ReplicatedStorage.MafiaRemotes
@@ -65,6 +75,36 @@ __run(1)
 check(#hench(a) == 0, "kobun down")
 __run(32)
 check(#hench(a) == 1, "kobun back after 30s")
+-- 育てる：体力・腕っぷし・武器・名前
+local Rm2 = game.ReplicatedStorage.MafiaRemotes
+local h2 = hench(a)[1]
+a:SetAttribute("Money", 100000)
+local m0 = a:GetAttribute("Money")
+local okU, msgU = invoke(a, "upgrade", 1, "hp")
+check(okU and a:GetAttribute("Money") == m0 - 1500, "hp upgrade paid " .. tostring(msgU))
+check(h2.Humanoid.MaxHealth == 120, "kobun HP grows live (" .. h2.Humanoid.MaxHealth .. ")")
+invoke(a, "upgrade", 1, "power")
+invoke(a, "upgrade", 1, "power")
+local okW, msgW = invoke(a, "weapon", 1, "Bat")
+check(okW, "bought bat " .. tostring(msgW))
+check(h2:FindFirstChild("HeldProp") ~= nil, "kobun holds the bat")
+local okK = invoke(a, "weapon", 1, "Katana")
+check(not okK, "katana needs a higher rank")
+local okR, msgR = invoke(a, "rename", 1, "  鉄男 ")
+check(okR and string.find(h2.Humanoid.DisplayName, "鉄男", 1, true) ~= nil, "renamed " .. tostring(msgR) .. " / " .. h2.Humanoid.DisplayName)
+local okB = invoke(a, "rename", 1, "badword")
+check(not okB and string.find(h2.Humanoid.DisplayName, "鉄男", 1, true) ~= nil, "filtered name rejected")
+check(not invoke(a, "rename", 1, string.rep("あ", 13)), "too long rejected")
+check(not invoke(a, "upgrade", 2, "hp"), "no kobun in slot 2")
+check(not invoke(a, "upgrade", 1, "luck"), "bad stat rejected")
+for _ = 1, 6 do invoke(a, "upgrade", 1, "hp") end
+local data = game:GetService("HttpService"):JSONDecode(a:GetAttribute("HenchData"))
+check(data[1].hp == 5 and data[1].pow == 3 and data[1].weapon == "Bat" and data[1].name == "鉄男", "data published to client")
+check(h2.Humanoid.MaxHealth == 240, "max HP " .. h2.Humanoid.MaxHealth)
+-- 見た目の格が上がる（合計8でスーツ）
+local suitLook = false
+for _, d in ipairs(h2:GetDescendants()) do if d.Name == "LookGui" then suitLook = true end end
+check(suitLook, "kobun redressed")
 -- owner leaves -> kobun removed
 __removePlayer(a)
 __run(1)

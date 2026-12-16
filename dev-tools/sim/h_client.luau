@@ -146,7 +146,7 @@ __run(0.4)
 local rootJ = joint("Root")
 chk(rootJ.Transform ~= ID and rootJ.Transform.Position.Y < -1, "knocked down " .. tostring(rootJ.Transform.Position))
 __run(2)
-chk(math.abs(rootJ.Transform.Position.Y) < 0.05, "got back up")
+chk(rootJ.Transform.Position.Y > -0.3, "got back up (fist stance crouch only) " .. tostring(rootJ.Transform.Position))
 -- NPC wind-up uses the same motion
 local npc
 for _, m in ipairs(game:GetService("CollectionService"):GetTagged("MafiaNPC")) do
@@ -201,6 +201,23 @@ local edge
 for _, d in ipairs(pg:GetDescendants()) do if d.Name == "HurtEdge" then edge = d end end
 chk(edge and edge.BackgroundTransparency < 0.9, "screen edge goes red")
 __run(3)
+-- henchman panel
+p1:SetAttribute("HenchData", game:GetService("HttpService"):JSONEncode({ { name = "テツ", hp = 2, pow = 1, weapon = "Bat", seed = 3 } }))
+p1:SetAttribute("Henchmen", 1)
+__run(0.2)
+local hb
+for _, d in ipairs(pg:GetDescendants()) do if d.Name == "HenchButton" then hb = d end end
+chk(hb and hb.Visible and hb.Text == "HENCHMEN (1)", "henchmen button shows")
+sig(hb, "Activated"):Fire()
+__run(0.2)
+local cards, upw = 0, nil
+for _, d in ipairs(pg:GetDescendants()) do
+	if d.Name == "HenchCard" then cards += 1 end
+	if d.Name == "UpWeapon" then upw = d end
+end
+chk(cards == 1, "one henchman card")
+chk(upw and string.find(upw.Text, "Dosu", 1, true) ~= nil, "next weapon offered: " .. tostring(upw and upw.Text))
+chk(findText("テツ") ~= nil, "name shown")
 -- death on client
 p1.Character.Humanoid.Health = 0
 __run(6)

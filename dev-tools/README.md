@@ -6,6 +6,8 @@ Roblox Studio なしでスクリプトを確かめるための道具です。遊
   - 実行: `LUAU=/path/to/luau ./sim/run_all.sh /path/to/japanese-mafia`
   - `bundle.py` がスクリプトとモックを1ファイルにまとめ、`luau` で実行します
   - `apidata.luau` は Roblox の API-Dump から `gen_api.py` で作った型チェック用データ
-- `render/` … マップを three.js で描いて画像にする道具（h_dump.luau で書き出した scene.json を表示）
+  - `h_pose.luau` … 素手・刀などの各動きのコマで関節の角度を書き出す（姿勢の確認用）
+  - `h_looks.luau` … 全部の役の NPC に服を着せて scene.json に書き出す（服装の確認用）
+- `render/` … マップを three.js で描いて画像にする道具（h_dump.luau で書き出した scene.json を表示）。SurfaceGui の枠（`kind="f"`）も面に描きます
 - `test_config.lua` … MafiaConfig の計算のテスト（`lua5.1 test_config.lua ../src/ReplicatedStorage/MafiaConfig.lua`）
 - `build_mafia_rbxlx.py` … src から .rbxlx を作る（`python3 build_mafia_rbxlx.py .. ../JapaneseMafia_Prototype.rbxlx`）

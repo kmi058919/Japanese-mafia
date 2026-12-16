@@ -1,5 +1,15 @@
 local fails = 0
 local function check(c, msg) if c then print("  ok   " .. msg) else fails += 1; print("  FAIL " .. msg) end end
+local function invoke(...)
+	local args = table.pack(...)
+	local res
+	task.spawn(function()
+		res = table.pack(game.ReplicatedStorage.MafiaRemotes.Hench.OnServerInvoke(table.unpack(args, 1, args.n)))
+	end)
+	local n = 0
+	while not res and n < 200 do __run(0.05) n += 1 end
+	return table.unpack(res or {}, 1, res and res.n or 0)
+end
 __runScript(__S.MafiaServer)
 __run(2)
 local Rm = game.ReplicatedStorage.MafiaRemotes
@@ -14,6 +24,10 @@ Rm.Buy.OnServerInvoke(a, "black", "Pistol")
 Rm.Buy.OnServerInvoke(a, "black", "Ammo10")
 for _, d in ipairs(workspace:GetDescendants()) do if d:IsA("ProximityPrompt") and d.ActionText == "Recruit kobun" then d.Triggered:Fire(a) end end
 __run(1)
+invoke(a, "upgrade", 1, "power")
+invoke(a, "rename", 1, "ポチ")
+invoke(a, "weapon", 1, "Dosu")
+__run(0.5)
 local money = a:GetAttribute("Money")
 print("  before leave: rank", a:GetAttribute("Rank"), "money", money, "ammo", a:GetAttribute("Ammo"), "hench", a:GetAttribute("Henchmen"))
 __removePlayer(a)
@@ -26,6 +40,8 @@ check(a2:GetAttribute("Money") == money, "money restored")
 check(a2:GetAttribute("OwnsPistol") == true and a2:GetAttribute("Ammo") == 10, "pistol + ammo restored")
 check(a2.Backpack:FindFirstChild("Pistol") ~= nil and a2.StarterGear:FindFirstChild("Pistol") ~= nil, "pistol tool granted")
 check(a2:GetAttribute("Henchmen") == 1, "henchmen restored")
+local hd = game:GetService("HttpService"):JSONDecode(a2:GetAttribute("HenchData") or "[]")
+check(hd[1] and hd[1].name == "ポチ" and hd[1].pow == 2 and hd[1].weapon == "Dosu", "kobun name/level/weapon restored")
 local n = 0 for _, m in ipairs(workspace.NPCs:GetChildren()) do if m:GetAttribute("OwnerUserId") == 777 then n += 1 end end
 check(n == 1, "kobun spawned back (" .. n .. ")")
 check(workspace.Map:FindFirstChild("HQ_1"):FindFirstChild("UpperFloors") ~= nil, "HQ level matches rank")

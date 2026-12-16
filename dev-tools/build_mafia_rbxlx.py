@@ -24,6 +24,7 @@ body = [
     service("ReplicatedStorage", [script("ModuleScript", "MafiaConfig", src/"ReplicatedStorage/MafiaConfig.lua")]),
     service("ServerScriptService", [
         script("ModuleScript", "MafiaWorld", src/"ServerScriptService/MafiaWorld.lua"),
+        script("ModuleScript", "MafiaLooks", src/"ServerScriptService/MafiaLooks.lua"),
         script("Script", "MafiaServer", src/"ServerScriptService/MafiaServer.server.lua")]),
     service("StarterPlayer", [service("StarterPlayerScripts", [
         script("LocalScript", "MafiaClient", src/"StarterPlayerScripts/MafiaClient.client.lua")])]),

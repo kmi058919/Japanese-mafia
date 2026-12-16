@@ -271,6 +271,45 @@ Config.NPC = {
 Config.HENCHMAN_COST = 2500 -- 1人雇う値段
 Config.HENCHMAN_MAX = { 0, 1, 2, 3, 3 } -- 階級ごとの最大人数（見習いは0）
 Config.HENCHMAN_RESPAWN = 30 -- やられた子分が事務所に戻ってくるまで（秒）
+
+-- 子分を育てる（子分パネル：画面左の HENCHMEN ボタン）
+Config.HENCH_LEVEL_MAX = 5
+Config.HENCH_HP = { 90, 120, 155, 195, 240 } -- 体力（レベル1〜5）
+Config.HENCH_POWER = { 1.0, 1.2, 1.4, 1.65, 1.9 } -- 腕っぷし（与えるダメージの倍率）
+Config.HENCH_UPGRADE_COST = { 0, 1500, 3500, 7000, 12000 } -- そのレベルに上げる値段
+Config.HENCH_NAME_MAX = 12 -- 名前の最大文字数
+-- 子分に持たせる武器（順番に強くなる。買うと前の武器と入れ替わる）
+Config.HenchWeapons = {
+	{ id = "Fists", name = "Bare fists", kanji = "素手", price = 0, damage = 7, cooldown = 1.1, minRank = 1 },
+	{
+		id = "Bat",
+		name = "Metal bat",
+		kanji = "金属バット",
+		price = 3000,
+		damage = 10,
+		cooldown = 1.25,
+		minRank = 2,
+	},
+	{ id = "Dosu", name = "Dosu", kanji = "ドス", price = 8000, damage = 13, cooldown = 0.85, minRank = 2 },
+	{ id = "Katana", name = "Katana", kanji = "日本刀", price = 18000, damage = 19, cooldown = 1.1, minRank = 3 },
+}
+-- 名前を付けるまでの仮の名前
+Config.HENCH_NAMES = {
+	"テツ",
+	"リュウ",
+	"マサ",
+	"ゲン",
+	"カズ",
+	"シン",
+	"タカ",
+	"ヤス",
+	"ジロー",
+	"サブ",
+	"ケン",
+	"ショウ",
+}
+-- 見た目の格（体力と腕っぷしのレベルの合計がこれ以上で、アロハ → 組のスーツ）
+Config.HENCH_TIER_AT = { 5, 8 }
 Config.THUG_RESPAWN = 25 -- 縄張りでない店のチンピラが戻ってくるまで（秒）
 Config.GUARD_RESPAWN = 45
 Config.RIVAL_GUARDS = 3

@@ -6,6 +6,7 @@ mock = (sim/'mock.luau').read_text()
 scripts = [
   ("ModuleScript","MafiaConfig","ReplicatedStorage","src/ReplicatedStorage/MafiaConfig.lua"),
   ("ModuleScript","MafiaWorld","ServerScriptService","src/ServerScriptService/MafiaWorld.lua"),
+  ("ModuleScript","MafiaLooks","ServerScriptService","src/ServerScriptService/MafiaLooks.lua"),
   ("Script","MafiaServer","ServerScriptService","src/ServerScriptService/MafiaServer.server.lua"),
   ("LocalScript","MafiaClient","StarterPlayerScripts","src/StarterPlayerScripts/MafiaClient.client.lua"),
 ]

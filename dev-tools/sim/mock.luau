@@ -1973,6 +1973,157 @@ Methods.BindableEvent = {
 	end,
 }
 
+-- HttpService（JSON だけ）
+local function jsonEncode(v)
+	local t = type(v)
+	if t == "nil" then
+		return "null"
+	elseif t == "boolean" then
+		return tostring(v)
+	elseif t == "number" then
+		assert(v == v and v ~= math.huge and v ~= -math.huge, "JSONEncode: bad number")
+		if v == math.floor(v) and math.abs(v) < 1e15 then
+			return string.format("%d", v)
+		end
+		return string.format("%.14g", v)
+	elseif t == "string" then
+		return '"'
+			.. v:gsub('[%c"\\]', function(c)
+				local map = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+				return map[c] or string.format("\\u%04x", string.byte(c))
+			end)
+			.. '"'
+	elseif t == "table" then
+		if next(v) == nil or #v > 0 then
+			local o = {}
+			for _, x in ipairs(v) do
+				table.insert(o, jsonEncode(x))
+			end
+			return "[" .. table.concat(o, ",") .. "]"
+		end
+		local o = {}
+		for k, x in pairs(v) do
+			assert(type(k) == "string", "JSONEncode: mixed keys")
+			table.insert(o, jsonEncode(k) .. ":" .. jsonEncode(x))
+		end
+		return "{" .. table.concat(o, ",") .. "}"
+	end
+	error("JSONEncode: can't encode " .. t)
+end
+local function jsonDecode(str)
+	local i = 1
+	local function ws()
+		i = string.find(str, "[^ \t\r\n]", i) or #str + 1
+	end
+	local value
+	function value()
+		ws()
+		local c = string.sub(str, i, i)
+		if c == "{" then
+			i += 1
+			local o = {}
+			ws()
+			if string.sub(str, i, i) == "}" then
+				i += 1
+				return o
+			end
+			while true do
+				local k = value()
+				ws()
+				assert(string.sub(str, i, i) == ":", "JSONDecode: expected :")
+				i += 1
+				o[k] = value()
+				ws()
+				local d = string.sub(str, i, i)
+				i += 1
+				if d == "}" then
+					return o
+				end
+				assert(d == ",", "JSONDecode: expected ,")
+			end
+		elseif c == "[" then
+			i += 1
+			local o = {}
+			ws()
+			if string.sub(str, i, i) == "]" then
+				i += 1
+				return o
+			end
+			while true do
+				table.insert(o, value())
+				ws()
+				local d = string.sub(str, i, i)
+				i += 1
+				if d == "]" then
+					return o
+				end
+				assert(d == ",", "JSONDecode: expected ,")
+			end
+		elseif c == '"' then
+			local out = {}
+			i += 1
+			while true do
+				local ch = string.sub(str, i, i)
+				assert(ch ~= "", "JSONDecode: unterminated string")
+				if ch == '"' then
+					i += 1
+					break
+				elseif ch == "\\" then
+					local e = string.sub(str, i + 1, i + 1)
+					if e == "u" then
+						table.insert(out, utf8.char(tonumber(string.sub(str, i + 2, i + 5), 16)))
+						i += 6
+					else
+						table.insert(out, ({ n = "\n", r = "\r", t = "\t" })[e] or e)
+						i += 2
+					end
+				else
+					table.insert(out, ch)
+					i += 1
+				end
+			end
+			return table.concat(out)
+		elseif string.sub(str, i, i + 3) == "true" then
+			i += 4
+			return true
+		elseif string.sub(str, i, i + 4) == "false" then
+			i += 5
+			return false
+		elseif string.sub(str, i, i + 3) == "null" then
+			i += 4
+			return nil
+		end
+		local num = string.match(str, "^-?[%d%.eE+-]+", i)
+		assert(num, "JSONDecode: bad value at " .. i)
+		i += #num
+		return tonumber(num)
+	end
+	local v = value()
+	return v
+end
+Methods.HttpService = {
+	JSONEncode = function(_, v)
+		return jsonEncode(v)
+	end,
+	JSONDecode = function(_, s)
+		assert(type(s) == "string", "JSONDecode expects a string")
+		return jsonDecode(s)
+	end,
+}
+-- TextService：「badword」を含む文字は # に置き換わる（本物の文字フィルターの代わり）
+Methods.TextService = {
+	FilterStringAsync = function(_, text, userId)
+		assert(type(text) == "string" and type(userId) == "number", "FilterStringAsync args")
+		task.wait(0.05)
+		local filtered = string.find(string.lower(text), "badword", 1, true) and string.rep("#", #text) or text
+		return {
+			GetNonChatStringForBroadcastAsync = function()
+				return filtered
+			end,
+		}
+	end,
+}
+
 -- CollectionService
 local CollectionService = getService("CollectionService")
 local __dsData = {}
