@@ -1049,6 +1049,10 @@ local DEFAULTS = {
 	Sound = function(p)
 		p.Volume = 0.5
 		p.PlaybackSpeed = 1
+		p.Looped = false
+		p.IsPlaying = false
+		p.TimePosition = 0
+		p.PlaybackRegionsEnabled = false
 	end,
 	AnimationTrack = function(p)
 		p.IsPlaying = false
@@ -1510,11 +1514,24 @@ Methods.AnimationTrack = {
 	AdjustSpeed = function() end,
 	AdjustWeight = function() end,
 }
+-- 再生中かどうかと位置だけ真似る（Play したら少し進んだことにする。Pause は位置を残す）
 Methods.Sound = {
-	Play = function() end,
-	Stop = function() end,
-	Pause = function() end,
-	Resume = function() end,
+	Play = function(snd)
+		D[snd].props.IsPlaying = true
+		D[snd].props.TimePosition = 0.5
+		D[snd].plays = (D[snd].plays or 0) + 1
+	end,
+	Stop = function(snd)
+		D[snd].props.IsPlaying = false
+		D[snd].props.TimePosition = 0
+	end,
+	Pause = function(snd)
+		D[snd].props.IsPlaying = false
+	end,
+	Resume = function(snd)
+		D[snd].props.IsPlaying = true
+		D[snd].resumes = (D[snd].resumes or 0) + 1
+	end,
 }
 
 -- Services ------------------------------------------------------------------

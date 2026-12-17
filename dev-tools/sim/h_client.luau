@@ -345,6 +345,89 @@ __run(0.3)
 chk(findNamed("TurfRow1") and findNamed("TurfRow1").Visible and string.find(findNamed("TurfRow1").Text, "Alice", 1, true) ~= nil, "turf board row")
 chk(not findNamed("TurfRow2").Visible, "only one row")
 chk(string.find(findNamed("TurfHead").Text, "TURF ROUND", 1, true) ~= nil, "round timer header")
+-- 音と BGM
+do
+	local Config = require(game.ReplicatedStorage.MafiaConfig)
+	local SS = game:GetService("SoundService")
+	local function bgm(n) return SS:FindFirstChild("BGM_" .. n) end
+	local function near(a, b) return a ~= nil and math.abs(a - b) < 1e-6 end
+	chk(bgm("bgm_city") == nil, "no BGM while its id is 0")
+	local id0, p0, real0 = Config.SoundFor("pistol")
+	chk(id0 == "rbxasset://sounds/Rocket shot.wav" and p0 == 1.6 and not real0, "pistol falls back to the built-in sound")
+	local missing = {}
+	for k in pairs(Config.AudioIds) do
+		if k:sub(1, 4) ~= "bgm_" and k ~= "sfx_sheet" and not Config.SoundFallback[k] then table.insert(missing, k) end
+	end
+	chk(#missing == 0, "every effect has a fallback " .. table.concat(missing, ","))
+	chk(Config.SoundFor("bgm_city") == nil, "music has no fallback")
+	-- 効果音シートだけ上げた場合：シートの中のその音の範囲を鳴らす
+	Config.AudioIds.sfx_sheet = 777
+	local sid, sp, sreal, reg = Config.SoundFor("pistol")
+	chk(sid == "rbxassetid://777" and sp == 1 and sreal and reg == Config.SfxSheet.pistol, "pistol plays from the effect sheet")
+	chk(Config.SoundFor("bgm_city") == nil, "the sheet holds no music")
+	Rm.Toast:FireClient(p1, "sheet test", "bad")
+	__run(0.2)
+	local uiSnd
+	for _, d in ipairs(SS:GetChildren()) do if d:IsA("Sound") and d.SoundId == "rbxassetid://777" then uiSnd = d end end
+	chk(uiSnd and uiSnd.PlaybackRegionsEnabled and uiSnd.PlaybackRegion.Min == Config.SfxSheet.ui[1]
+		and uiSnd.PlaybackRegion.Max == Config.SfxSheet.ui[2], "UI click plays only its part of the sheet")
+	local missingSheet = {}
+	for k in pairs(Config.SoundFallback) do if not Config.SfxSheet[k] then table.insert(missingSheet, k) end end
+	chk(#missingSheet == 0, "every effect is in the sheet " .. table.concat(missingSheet, ","))
+	Config.AudioIds.sfx_sheet = 0
+	local n = 1000
+	for k in pairs(Config.AudioIds) do n += 1; Config.AudioIds[k] = n end
+	local idp, pp, realp = Config.SoundFor("pistol")
+	chk(idp == "rbxassetid://" .. Config.AudioIds.pistol and pp == 1 and realp, "uploaded id is used at its own pitch")
+	-- 駅前広場（安全地帯）でしばらく待つ：見張りに殴られた直後だとケンカの曲になるため
+	p1.Character:PivotTo(CFrame.new(0, 3, 40))
+	__run(Config.MUSIC_COMBAT_HOLD + 2 + Config.MUSIC_FADE + 2)
+	local city = bgm("bgm_city")
+	chk(city and city.IsPlaying and city.Looped, "city music plays")
+	chk(city and city.PlaybackRegionsEnabled and city.LoopRegion.Min == 15 and near(city.LoopRegion.Max, 100.333), "city loop skips the intro")
+	chk(city and near(city.Volume, Config.MUSIC_VOLUME), "city music faded in")
+	-- ケンカ → 抗争の曲
+	Rm.FX:FireClient(p1, "hit", { pos = p1.Character.HumanoidRootPart.Position, dmg = 5, kind = "Fists", by = p1.UserId, to = 0 })
+	__run(2.5)
+	local war = bgm("bgm_war")
+	chk(war and war.IsPlaying and near(war.Volume, Config.MUSIC_VOLUME), "a fight switches to the war music")
+	chk(city and near(city.Volume, 0) and not city.IsPlaying, "city music paused during the fight")
+	__run(Config.MUSIC_COMBAT_HOLD + 3)
+	chk(city and city.IsPlaying and near(city.Volume, Config.MUSIC_VOLUME), "city music back after the fight")
+	chk(war and near(war.Volume, 0) and not war.IsPlaying, "war music faded out")
+	-- 自分の事務所
+	local hq = p1:GetAttribute("HQPos")
+	chk(typeof(hq) == "Vector3", "server tells the client where its HQ is")
+	if typeof(hq) == "Vector3" then
+		p1.Character:PivotTo(CFrame.new(hq + Vector3.new(4, 3, 0)))
+		-- 1.5秒そのままなら切り替え、MUSIC_FADE 秒かけて入れ替わる
+		__run(2 + Config.MUSIC_FADE + 1)
+		local hqm = bgm("bgm_hq")
+		chk(hqm and hqm.IsPlaying and near(hqm.Volume, Config.MUSIC_VOLUME), "HQ music inside your own HQ")
+		chk(city and not city.IsPlaying, "city music paused inside the HQ")
+	end
+	-- 突撃の警報 → 抗争の曲。新しい半鐘は3秒ごと
+	local alarmId = "rbxassetid://" .. Config.AudioIds.alarm
+	local function alarms() local c = 0 for _, d in ipairs(SS:GetChildren()) do if d:IsA("Sound") and d.SoundId == alarmId then c += 1 end end return c end
+	Rm.Raid:FireClient(p1, "warning", 12)
+	__run(2.6)
+	chk(alarms() == 1, "one bell per 3 s with the new alarm (" .. alarms() .. ")")
+	chk(war and war.IsPlaying, "raid warning plays the war music")
+	Rm.Raid:FireClient(p1, "ended", "left")
+	__run(2 + Config.MUSIC_FADE + 1)
+	chk(war and not war.IsPlaying, "war music stops after the raid")
+	-- 曲を止めるボタン
+	local mb = findNamed("MusicToggle")
+	chk(mb and mb.Text == "MUSIC: ON", "music button")
+	sig(mb, "Activated"):Fire()
+	__run(2.5)
+	local loud = 0
+	for _, d in ipairs(SS:GetChildren()) do if d:IsA("Sound") and d.Name:sub(1, 4) == "BGM_" and d.IsPlaying then loud += 1 end end
+	chk(loud == 0 and mb.Text == "MUSIC: OFF", "music off stops every track")
+	sig(mb, "Activated"):Fire()
+	for k in pairs(Config.AudioIds) do Config.AudioIds[k] = 0 end
+	__run(0.5)
+end
 -- death on client
 p1.Character.Humanoid.Health = 0
 __run(6)

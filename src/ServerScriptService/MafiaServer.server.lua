@@ -1641,6 +1641,8 @@ local function buildPlotHQ(plot)
 	local hq = World.buildHQ(plot.origin, level, plot.family, "HQ_" .. plot.index, { spawn = true })
 	plot.hq = hq
 	owner.RespawnLocation = hq.spawn
+	-- クライアントが「自分の事務所の中か」を知るため（事務所の曲）
+	owner:SetAttribute("HQPos", hq.vault.Position)
 
 	-- 金庫（奪った金をしまう）
 	local stash = makePrompt(hq.vault, Text.stash, plot.family.kanji, 0.5, Enum.KeyCode.E, 10)

@@ -30,3 +30,16 @@ PY
   if "$COMPILE" "$tmp" >/dev/null 2>&1; then echo "locals ok: $(basename "$f")"; else echo "FAIL locals: $(basename "$f") has under 15 spare top-level locals"; fi
   rm -f "$tmp"
 done
+# 音のタイミング（効果音シートの範囲・BGM のループ）が assets/audio の JSON と同じか
+python3 - "$PROJ" <<'PY'
+import json, re, sys
+proj = sys.argv[1]
+cfg = open(proj + "/src/ReplicatedStorage/MafiaConfig.lua").read()
+def table(name):
+    body = re.search(r"^Config\.%s = \{\n(.*?)^\}" % name, cfg, re.S | re.M).group(1)
+    return {k: [float(a), float(b)] for k, a, b in re.findall(r"(\w+) = \{ ([\d.]+), ([\d.]+) \}", body)}
+sheet = json.load(open(proj + "/assets/audio/sfx_sheet.json"))
+loops = {k: [v["loopStart"], v["loopEnd"]] for k, v in json.load(open(proj + "/assets/audio/music_loops.json")).items()}
+ok = table("SfxSheet") == sheet and table("MusicLoops") == loops
+print("audio timings ok" if ok else "FAIL audio timings: Config.SfxSheet / Config.MusicLoops differ from assets/audio/*.json")
+PY

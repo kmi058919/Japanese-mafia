@@ -1,0 +1,20 @@
+{
+  "bgm_city": {
+    "loopStart": 15.0,
+    "loopEnd": 100.333,
+    "length": 100.333,
+    "match": 0.665
+  },
+  "bgm_war": {
+    "loopStart": 9.0,
+    "loopEnd": 79.294,
+    "length": 79.294,
+    "match": 0.414
+  },
+  "bgm_hq": {
+    "loopStart": 9.0,
+    "loopEnd": 105.0,
+    "length": 105.0,
+    "match": 0.128
+  }
+}

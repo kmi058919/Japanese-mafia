@@ -21,7 +21,6 @@ local HttpService = game:GetService("HttpService")
 
 local Config = require(ReplicatedStorage:WaitForChild("MafiaConfig"))
 local Text = Config.Text
-local SFX = Config.Sounds
 
 local remotes = ReplicatedStorage:WaitForChild("MafiaRemotes")
 local R = {}
@@ -67,28 +66,54 @@ end
 --------------------------------------------------------------------------------
 -- 音
 --------------------------------------------------------------------------------
-local function playUI(id, volume, pitch)
+-- name は Config.AudioIds の名前。pitch はその音のそのままの高さに掛ける（1 = そのまま）
+-- 効果音シートの音は、シートの中のその音の範囲だけを鳴らす
+local function newSound(name)
+	local id, base, _, region = Config.SoundFor(name)
+	if not id then
+		return nil, 1
+	end
 	local s = Instance.new("Sound")
 	s.SoundId = id
+	if region then
+		s.PlaybackRegionsEnabled = true
+		s.PlaybackRegion = NumberRange.new(region[1], region[2])
+	end
+	return s, base
+end
+local function playUI(name, volume, pitch)
+	local s, base = newSound(name)
+	if not s then
+		return
+	end
 	s.Volume = volume or 0.5
-	s.PlaybackSpeed = pitch or 1
+	s.PlaybackSpeed = base * (pitch or 1)
 	s.Parent = SoundService
 	s:Play()
-	Debris:AddItem(s, 4)
+	Debris:AddItem(s, 6)
 end
-local function playAt(id, pos, volume, pitch)
+-- その場所で鳴らす（毎回ほんの少し高さを変えて、同じ音の繰り返しに聞こえないようにする）
+local function playAt(name, pos, volume, pitch)
+	local s, base = newSound(name)
+	if not s then
+		return
+	end
 	local a = Instance.new("Attachment")
 	a.WorldPosition = pos
 	a.Parent = workspace.Terrain
-	local s = Instance.new("Sound")
-	s.SoundId = id
 	s.Volume = volume or 0.6
-	s.PlaybackSpeed = pitch or 1
+	s.PlaybackSpeed = base * (pitch or 1) * (0.96 + math.random() * 0.08)
 	s.RollOffMaxDistance = 140
 	s.Parent = a
 	s:Play()
-	Debris:AddItem(a, 4)
+	Debris:AddItem(a, 6)
 end
+local function hasAudio(name)
+	local _, _, real = Config.SoundFor(name)
+	return real
+end
+-- BGM を選ぶための今の状況（ケンカした時刻・危ないできごと）
+local musicMood = { combatAt = -100, danger = false }
 
 --------------------------------------------------------------------------------
 -- 画面づくりの小道具
@@ -411,7 +436,7 @@ end
 R.Toast.OnClientEvent:Connect(function(text, kind)
 	toast(text, kind)
 	if kind == "bad" then
-		playUI(SFX.ui, 0.4, 0.7)
+		playUI("ui", 0.4, 0.7)
 	end
 end)
 
@@ -456,7 +481,7 @@ local guideClose = button(guide, {
 })
 guideClose.Activated:Connect(function()
 	guide.Visible = false
-	playUI(SFX.ui, 0.5)
+	playUI("ui", 0.5)
 end)
 
 --------------------------------------------------------------------------------
@@ -484,11 +509,18 @@ R.Raid.OnClientEvent:Connect(function(stateName, a, b)
 		local endT = os.clock() + a
 		task.spawn(function()
 			local flip = false
+			local beat = 0
 			while raidState == "warning" and os.clock() < endT do
 				raidText.Text = Text.raidWarning:format(math.ceil(endT - os.clock()))
 				flip = not flip
 				raidBanner.BackgroundColor3 = flip and Color3.fromRGB(200, 20, 30) or Color3.fromRGB(110, 10, 15)
-				playUI(SFX.alarm, 0.55, flip and 0.8 or 0.65)
+				-- 新しい警報（3秒の半鐘）は3秒ごと、標準の音は短いので0.5秒ごと
+				if not hasAudio("alarm") then
+					playUI("alarm", 0.55, flip and 1.15 or 0.93)
+				elseif beat % 6 == 0 then
+					playUI("alarm", 0.5)
+				end
+				beat += 1
 				task.wait(0.5)
 			end
 		end)
@@ -501,7 +533,7 @@ R.Raid.OnClientEvent:Connect(function(stateName, a, b)
 		raidBanner.Visible = false
 		if a == "defended" then
 			toast(Text.raidDefended:format(Config.FormatMoney(b)), "good")
-			playUI(SFX.cash, 0.6, 1.2)
+			playUI("claim", 0.7)
 		elseif a == "stolen" then
 			toast(Text.raidStolen:format(Config.FormatMoney(b)), "bad")
 		else
@@ -569,8 +601,7 @@ R.Promoted.OnClientEvent:Connect(function(rank)
 	end
 	TweenService:Create(barTop, TweenInfo.new(0.4), { Position = UDim2.new(0, 0, 0, 0) }):Play()
 	TweenService:Create(barBottom, TweenInfo.new(0.4), { Position = UDim2.new(0, 0, 0.86, 0) }):Play()
-	playUI(SFX.draw, 0.7, 0.8)
-	playUI(SFX.cash, 0.5, 0.6)
+	playUI("rankup", 0.8)
 	task.delay(2.8, function()
 		for _, l in ipairs({ promoSmall, promoBig, promoSub }) do
 			TweenService:Create(l, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
@@ -648,7 +679,7 @@ local function closeInvite(answer)
 	if answer then
 		R.Sakazuki:FireServer(answer)
 	end
-	playUI(SFX.ui, 0.5)
+	playUI("ui", 0.5)
 end
 iAccept.Activated:Connect(function()
 	closeInvite("accept")
@@ -799,7 +830,7 @@ breakBtn.Activated:Connect(function()
 	else
 		breakArmedUntil = os.clock() + 3
 		breakBtn.Text = "SURE?"
-		playUI(SFX.ui, 0.5, 0.8)
+		playUI("ui", 0.5, 0.8)
 		task.delay(3, function()
 			if breakArmedUntil ~= 0 and os.clock() >= breakArmedUntil then
 				breakBtn.Text = "BETRAY"
@@ -824,7 +855,7 @@ R.Sakazuki.OnClientEvent:Connect(function(kind, d)
 		iTitle.Text = d.from.family .. "  " .. d.from.name .. " offers the sakazuki"
 		iTitle.TextColor3 = d.from.color
 		invite.Visible = true
-		playUI(SFX.draw, 0.6, 1.1)
+		playUI("hyoshigi", 0.7)
 		inviteToken += 1
 		local my = inviteToken
 		task.delay(d.time or 15, function()
@@ -835,15 +866,14 @@ R.Sakazuki.OnClientEvent:Connect(function(kind, d)
 	elseif kind == "ceremony" then
 		closeInvite(nil)
 		playCeremony("盃", d.a, d.b, "兄弟の盃   ·   SWORN BROTHERS", COLORS.gold)
-		playUI(SFX.draw, 0.8, 0.7)
-		playUI(SFX.cash, 0.5, 0.5)
+		playUI("claim", 0.75)
 	elseif kind == "betrayed" then
 		local me = {
 			family = player:GetAttribute("FamilyKanji") or "",
 			color = player:GetAttribute("FamilyColor") or COLORS.white,
 		}
 		playCeremony("裏", d.by, me, "BETRAYED   ·   The sakazuki is broken.", COLORS.bad)
-		playUI(SFX.ko, 0.6, 0.8)
+		playUI("heavy_hit", 0.8, 0.8)
 		shake(0.8)
 	elseif kind == "broken" then
 		toast("You broke the sakazuki. They will remember.", "bad")
@@ -904,6 +934,7 @@ local eventMarker = nil
 local function hideEvent()
 	eventBanner.Visible = false
 	eventId = nil
+	musicMood.danger = false
 	if eventMarker then
 		eventMarker:Destroy()
 		eventMarker = nil
@@ -925,7 +956,8 @@ R.Event.OnClientEvent:Connect(function(kind, d)
 		TweenService:Create(eventBanner, TweenInfo.new(0.35, Enum.EasingStyle.Back), {
 			Position = UDim2.new(1, -342, 0, 64),
 		}):Play()
-		playUI(danger and SFX.alarm or SFX.cash, 0.6, danger and 0.7 or 1)
+		playUI(danger and "alarm" or "hyoshigi", 0.6)
+		musicMood.danger = danger
 		if eventMarker then
 			eventMarker:Destroy()
 			eventMarker = nil
@@ -1182,7 +1214,7 @@ renderShop = function(view)
 			sMsg.Text = msg or ""
 			sMsg.TextColor3 = ok and COLORS.good or COLORS.bad
 			if ok then
-				playUI(SFX.cash, 0.6, 1.3)
+				playUI("cash", 0.6, 1.08)
 			end
 			if newView then
 				renderShop(newView)
@@ -1510,7 +1542,13 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 			hurtMe and COLORS.bad or (heavy and COLORS.gold or COLORS.white),
 			heavy and 34 or 26
 		)
-		playAt(SFX.hit, d.pos, heavy and 0.8 or 0.55, heavy and 0.8 or 1.1)
+		local hitSound = heavy and "heavy_hit"
+			or ((d.kind == "Bokuto" or d.kind == "Katana") and "blade_hit")
+			or "fist_hit"
+		playAt(hitSound, d.pos, heavy and 0.85 or 0.6, d.kind == "bullet" and 1.3 or 1)
+		if mine or hurtMe then
+			musicMood.combatAt = os.clock()
+		end
 		if mine and d.kind ~= "bullet" then
 			-- 当たった瞬間に一瞬止まる（ヒットストップ）。3発目のしめは止まる時間も揺れも大きく、ぐっと寄る
 			local stop = heavy and 0.09 or 0.045
@@ -1528,7 +1566,7 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 		end
 	elseif kind == "shot" then
 		tracer(d.from, d.to)
-		playAt(SFX.gun, d.from, d.heavy and 1 or 0.8, d.heavy and 1.05 or 1.6)
+		playAt(d.heavy and "revolver" or "pistol", d.from, d.heavy and 1 or 0.8)
 		if not d.hit then
 			spark(d.to, false, Color3.fromRGB(255, 200, 120))
 		end
@@ -1542,13 +1580,13 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 		local ch = charOf(d.userId)
 		local head = ch and ch:FindFirstChild("Head")
 		if head then
-			playAt(SFX.reload, head.Position, 0.5, 1.4)
+			playAt("reload", head.Position, 0.45, 1.5)
 		end
 	elseif kind == "guard" then
 		local ch = charOf(d.userId)
 		local root = ch and ch:FindFirstChild("HumanoidRootPart")
 		if root then
-			playAt(SFX.draw, root.Position, 0.45, 1.6)
+			playAt("draw", root.Position, 0.4, 1.5)
 			local arc = fxPart(
 				Vector3.new(0.2, 5, 5),
 				root.CFrame * CFrame.new(0, 0.5, -1.6) * CFrame.Angles(0, math.pi / 2, 0),
@@ -1562,14 +1600,14 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 	elseif kind == "parry" then
 		spark(d.pos, true, Color3.fromRGB(200, 230, 255))
 		spark(d.pos, true, Color3.fromRGB(255, 255, 255))
-		playAt(SFX.hit, d.pos, 1, 1.9)
+		playAt("parry", d.pos, 1)
 		floatText(d.pos + Vector3.new(0, 1.5, 0), "PARRY", Color3.fromRGB(190, 225, 255), 34)
 		if d.to == player.UserId then
 			-- 受け流し成功：一瞬スローに見せる（寄る＋色が抜ける）＋高い金属音
 			camFx.slowUntil = os.clock() + 0.42
 			fovPunch(-10)
 			shake(0.5)
-			playAt(SFX.draw, d.pos, 0.9, 2.4)
+			playAt("parry", d.pos, 0.6, 1.3)
 		elseif d.by == player.UserId then
 			shake(0.7)
 		end
@@ -1580,17 +1618,17 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 		refreshWeaponPanel()
 		local root = getRoot()
 		if root then
-			playAt(SFX.reload, root.Position, 0.5, 0.9)
+			playAt("reload", root.Position, 0.5)
 		end
 	elseif kind == "ko" then
 		if d.userId == player.UserId then
 			floatText(d.pos + Vector3.new(0, 1.5, 0), "+¥" .. Config.FormatMoney(d.amount), COLORS.gold, 30)
-			playUI(SFX.cash, 0.5, 1.1)
+			playUI("cash", 0.5, 0.92)
 		end
-		playAt(SFX.ko, d.pos, 0.5, 1)
+		playAt("ko", d.pos, 0.6)
 	elseif kind == "cash" then
 		floatText(d.pos + Vector3.new(0, 2, 0), "+¥" .. Config.FormatMoney(d.amount), COLORS.gold, 32)
-		playUI(SFX.cash, 0.6, 1.25)
+		playUI("cash", 0.6, 1.04)
 	elseif kind == "claim" then
 		local ring = fxPart(
 			Vector3.new(0.3, 2, 2),
@@ -1600,11 +1638,12 @@ R.FX.OnClientEvent:Connect(function(kind, d)
 		)
 		TweenService:Create(ring, TweenInfo.new(0.5), { Size = Vector3.new(0.3, 22, 22), Transparency = 1 }):Play()
 		Debris:AddItem(ring, 0.55)
-		playAt(SFX.draw, d.pos, 0.7, 0.9)
+		playAt("claim", d.pos, 0.7)
 	elseif kind == "alarm" then
-		for i = 0, 3 do
+		-- 新しい非常ベルは1回で3秒鳴る。標準の音は短いので4回
+		for i = 0, hasAudio("alarm") and 0 or 3 do
 			task.delay(i * 0.35, function()
-				playAt(SFX.alarm, d.pos, 0.8, 0.55)
+				playAt("alarm", d.pos, 0.8, hasAudio("alarm") and 1 or 0.8)
 			end)
 		end
 	elseif kind == "poof" then
@@ -1779,7 +1818,7 @@ local function onActivate(tool)
 		end
 		local root = getRoot()
 		if root then
-			playAt(SFX.swing, root.Position, 0.45, (id == "Fists" and 1.5 or 1) + localCombo * 0.06)
+			playAt(id == "Fists" and "fist_swing" or "blade_swing", root.Position, 0.45, 1 + localCombo * 0.04)
 		end
 		R.Attack:FireServer(id, target)
 	else
@@ -1843,7 +1882,7 @@ local function dash()
 	lv.Parent = root
 	Debris:AddItem(lv, duration)
 	Debris:AddItem(a, duration)
-	playAt(SFX.draw, root.Position, 0.5, 1.3)
+	playAt("fist_swing", root.Position, 0.55, 0.75)
 	-- 一瞬だけ視野が広がる＋スピード線
 	shake(0.25)
 	fovPunch(12)
@@ -2041,7 +2080,7 @@ do
 		if ok then
 			toast(tostring(msg or ""), okResult and "good" or "bad")
 			if okResult then
-				playUI(SFX.cash, 0.5, 1.2)
+				playUI("cash", 0.5)
 			end
 		end
 	end
@@ -2185,7 +2224,7 @@ do
 		if henchPanel.Visible then
 			renderHench()
 		end
-		playUI(SFX.ui, 0.4, 1)
+		playUI("ui", 0.4)
 	end)
 	henchClose.Activated:Connect(function()
 		henchPanel.Visible = false
@@ -2411,8 +2450,124 @@ local shakeButton = button(gui, {
 shakeButton.Activated:Connect(function()
 	camFx.shakeScale = camFx.shakeScale < 1 and 1 or 0.3
 	shakeButton.Text = camFx.shakeScale < 1 and "CAMERA SHAKE: LOW" or "CAMERA SHAKE: FULL"
-	playUI(SFX.ui, 0.4, 1)
+	playUI("ui", 0.4)
 end)
+
+--------------------------------------------------------------------------------
+-- BGM：いつもは夜の街の曲。突撃・危ないできごと・ケンカの最中は抗争の曲、
+-- 自分の事務所の中では事務所の曲。曲は MUSIC_FADE 秒かけて入れ替わり、
+-- 止めた曲は続きから再開する（ID がまだ無い曲は鳴らさない）
+--------------------------------------------------------------------------------
+do
+	local tracks = {}
+	local current = nil -- 今流している曲の名前
+	local pending, pendingSince = nil, 0
+	local musicOn = true
+
+	-- ID が入るまでは作らない（あとから ID を書き足しても次の見回りで鳴り始める）
+	local function track(name)
+		if tracks[name] then
+			return tracks[name]
+		end
+		local id, _, real = Config.SoundFor(name)
+		if not id or not real then
+			return nil
+		end
+		local snd = Instance.new("Sound")
+		snd.Name = "BGM_" .. name
+		snd.SoundId = id
+		snd.Looped = true
+		snd.Volume = 0
+		local loop = Config.MusicLoops[name]
+		if loop then
+			snd.PlaybackRegionsEnabled = true
+			snd.LoopRegion = NumberRange.new(loop[1], loop[2])
+		end
+		snd.Parent = SoundService
+		tracks[name] = snd
+		return snd
+	end
+
+	local function wanted()
+		if not musicOn then
+			return nil
+		end
+		if
+			raidState == "warning"
+			or raidState == "started"
+			or musicMood.danger
+			or os.clock() - musicMood.combatAt < Config.MUSIC_COMBAT_HOLD
+		then
+			return "bgm_war"
+		end
+		local root = getRoot()
+		local hq = player:GetAttribute("HQPos")
+		if root and typeof(hq) == "Vector3" and (root.Position - hq).Magnitude < Config.HQ_MUSIC_RADIUS then
+			return "bgm_hq"
+		end
+		return "bgm_city"
+	end
+
+	local function switchTo(name)
+		local fade = TweenInfo.new(Config.MUSIC_FADE, Enum.EasingStyle.Sine)
+		local old = current and track(current)
+		if old then
+			local tw = TweenService:Create(old, fade, { Volume = 0 })
+			tw.Completed:Connect(function()
+				if current ~= old.Name:sub(5) then
+					old:Pause()
+				end
+			end)
+			tw:Play()
+		end
+		current = name
+		local new = name and track(name)
+		if new then
+			if not new.IsPlaying then
+				if new.TimePosition > 0 then
+					new:Resume()
+				else
+					new:Play()
+				end
+			end
+			TweenService:Create(new, fade, { Volume = Config.MUSIC_VOLUME }):Play()
+		end
+	end
+
+	task.spawn(function()
+		while true do
+			local w = wanted()
+			local snd = w and track(w)
+			if w ~= current or (snd and not snd.IsPlaying) then
+				-- 抗争の曲へはすぐ、それ以外は1.5秒そのままなら切り替える（行ったり来たりしないように）
+				if w ~= pending then
+					pending, pendingSince = w, os.clock()
+				end
+				if w == "bgm_war" or w == nil or os.clock() - pendingSince >= 1.5 then
+					switchTo(w)
+				end
+			else
+				pending = nil
+			end
+			task.wait(0.5)
+		end
+	end)
+
+	local musicButton = button(gui, {
+		Name = "MusicToggle",
+		Size = UDim2.fromOffset(118, 26),
+		Position = UDim2.new(1, -130, 0, 38),
+		BackgroundColor3 = COLORS.panel,
+		BackgroundTransparency = 0.25,
+		TextSize = 12,
+		Text = "MUSIC: ON",
+	})
+	musicButton.Activated:Connect(function()
+		musicOn = not musicOn
+		musicButton.Text = musicOn and "MUSIC: ON" or "MUSIC: OFF"
+		playUI("ui", 0.4)
+	end)
+end
 
 --------------------------------------------------------------------------------
 -- 視点の動き（カメラ）

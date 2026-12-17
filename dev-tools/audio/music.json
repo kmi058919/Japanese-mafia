@@ -1,0 +1,26 @@
+[
+  {
+    "id": "bgm_city",
+    "use": "Main street at night (default BGM)",
+    "model": "stable-audio-3",
+    "duration": 120,
+    "seed": 7041,
+    "prompt": "Japanese trap instrumental, dark neon night city, shamisen and koto melody over deep 808 bass, crisp trap hi-hats, light taiko accents, mysterious, cool and confident, 90 BPM, steady groove, no vocals"
+  },
+  {
+    "id": "bgm_war",
+    "use": "Raids, wars and city events",
+    "model": "stable-audio-3",
+    "duration": 90,
+    "seed": 3310,
+    "prompt": "Intense Japanese battle trap instrumental, pounding taiko drums, distorted 808 bass, aggressive shamisen riffs, tense staccato strings, urgent and dangerous, 140 BPM, no vocals"
+  },
+  {
+    "id": "bgm_hq",
+    "use": "Inside your own HQ / safe zone",
+    "model": "stable-audio-3",
+    "duration": 120,
+    "seed": 5150,
+    "prompt": "Lo-fi Japanese city pop instrumental, mellow Rhodes electric piano, soft shakuhachi flute, warm bass guitar, brushed drums, relaxed late night mood, 80 BPM, no vocals"
+  }
+]

@@ -386,18 +386,121 @@ Config.START_MONEY = 300
 Config.RESPAWN_TIME = 4
 Config.SAFE_ZONE_Z = 2 -- これより北（駅前広場）は安全地帯
 
--- 効果音（Robloxに最初から入っている音。好きな音のIDに差し替えてOK）
-Config.Sounds = {
-	swing = "rbxasset://sounds/swordslash.wav",
-	hit = "rbxasset://sounds/swordlunge.wav",
-	gun = "rbxasset://sounds/Rocket shot.wav",
-	draw = "rbxasset://sounds/unsheath.wav",
-	reload = "rbxasset://sounds/clickfast.wav",
-	cash = "rbxasset://sounds/electronicpingshort.wav",
-	alarm = "rbxasset://sounds/electronicpingshort.wav",
-	ui = "rbxasset://sounds/button.wav",
-	ko = "rbxasset://sounds/uuhhh.mp3",
+--------------------------------------------------------------------------------
+-- 音
+-- 効果音は Higgsfield（Mirelo）、BGM は Stable Audio で作った。音のファイルは assets/audio/、
+-- 作り方は dev-tools/audio/。Roblox にアップロードしたら、その音の ID（数字）をここに書く。
+-- 効果音は sfx_sheet.ogg（全部を1本につないだもの）を1回アップロードするだけでよい。
+-- 1つずつ上げた音の ID があれば、そちらが優先。
+-- どれも 0 のあいだ、効果音は Roblox に最初から入っている音で代わりに鳴り、BGM は鳴らない。
+--------------------------------------------------------------------------------
+Config.AudioIds = {
+	sfx_sheet = 0, -- assets/audio/sfx_sheet.ogg（効果音ぜんぶ）
+	-- 効果音を1つずつ上げた時だけ（assets/audio/sfx/*.ogg）
+	fist_swing = 0, -- 素手の振り・ダッシュ
+	fist_hit = 0, -- 素手が当たった
+	heavy_hit = 0, -- しめの一撃・裏切られた
+	blade_swing = 0, -- 木刀・刀の振り
+	blade_hit = 0, -- 木刀・刀が当たった
+	parry = 0, -- 受け流し
+	draw = 0, -- 刀を抜く・構える
+	pistol = 0,
+	revolver = 0,
+	reload = 0, -- 弾込め・銃を抜く
+	cash = 0, -- お金が入った・買った
+	alarm = 0, -- 突撃の警報・店の非常ベル
+	ui = 0,
+	ko = 0, -- 倒れた
+	claim = 0, -- 店を取った・突撃を守り切った・盃
+	rankup = 0, -- 昇格
+	hyoshigi = 0, -- 街のできごと・盃の誘い
+	-- BGM（assets/audio/music/*.ogg）
+	bgm_city = 0, -- 夜の街（いつもの曲）
+	bgm_war = 0, -- 突撃・危ないできごと・ケンカの最中
+	bgm_hq = 0, -- 自分の事務所の中
 }
+
+-- sfx_sheet.ogg の中のどこにどの音があるか（秒）。dev-tools/audio/process.py が作る
+-- assets/audio/sfx_sheet.json と同じ値（run_all.sh が食い違いを調べる）
+Config.SfxSheet = {
+	fist_swing = { 0.25, 0.566 },
+	fist_hit = { 0.816, 1.204 },
+	heavy_hit = { 1.454, 2.004 },
+	blade_swing = { 2.254, 2.624 },
+	blade_hit = { 2.874, 3.162 },
+	parry = { 3.412, 4.362 },
+	draw = { 4.612, 5.407 },
+	pistol = { 5.657, 6.507 },
+	revolver = { 6.757, 7.843 },
+	reload = { 8.093, 9.543 },
+	cash = { 9.793, 10.793 },
+	alarm = { 11.043, 14.043 },
+	ui = { 14.293, 14.413 },
+	ko = { 14.663, 15.963 },
+	claim = { 16.213, 19.207 },
+	rankup = { 19.457, 23.257 },
+	hyoshigi = { 23.507, 24.057 },
+}
+
+-- ID がまだ無い効果音の代わり：{ 標準の音, その時の高さ }
+-- （それぞれ元のゲームで鳴っていた音と高さ。新しい音は高さ 1 がそのままの音）
+Config.SoundFallback = {
+	fist_swing = { "rbxasset://sounds/swordslash.wav", 1.5 },
+	fist_hit = { "rbxasset://sounds/swordlunge.wav", 1.1 },
+	heavy_hit = { "rbxasset://sounds/swordlunge.wav", 0.8 },
+	blade_swing = { "rbxasset://sounds/swordslash.wav", 1 },
+	blade_hit = { "rbxasset://sounds/swordlunge.wav", 1.1 },
+	parry = { "rbxasset://sounds/swordlunge.wav", 1.9 },
+	draw = { "rbxasset://sounds/unsheath.wav", 1 },
+	pistol = { "rbxasset://sounds/Rocket shot.wav", 1.6 },
+	revolver = { "rbxasset://sounds/Rocket shot.wav", 1.05 },
+	reload = { "rbxasset://sounds/clickfast.wav", 0.9 },
+	cash = { "rbxasset://sounds/electronicpingshort.wav", 1.2 },
+	alarm = { "rbxasset://sounds/electronicpingshort.wav", 0.7 },
+	ui = { "rbxasset://sounds/button.wav", 1 },
+	ko = { "rbxasset://sounds/uuhhh.mp3", 1 },
+	claim = { "rbxasset://sounds/unsheath.wav", 0.9 },
+	rankup = { "rbxasset://sounds/unsheath.wav", 0.8 },
+	hyoshigi = { "rbxasset://sounds/unsheath.wav", 1.1 },
+}
+
+-- BGM のループ（秒）。曲の頭は一度だけ流れ、そのあとはこの範囲をくり返す
+-- （dev-tools/audio/process.py が拍に合わせて決めた値。assets/audio/music_loops.json と同じ）
+Config.MusicLoops = {
+	bgm_city = { 15.0, 100.333 },
+	bgm_war = { 9.0, 79.294 },
+	bgm_hq = { 9.0, 105.0 },
+}
+Config.MUSIC_VOLUME = 0.3
+Config.MUSIC_FADE = 1.6 -- 曲の切り替えにかける秒数
+Config.MUSIC_COMBAT_HOLD = 10 -- 最後に殴った・殴られてからこの秒数はケンカの曲
+Config.HQ_MUSIC_RADIUS = 34 -- 自分の金庫からこの距離までは事務所の曲
+
+local function assetUrl(id)
+	if type(id) == "number" and id > 0 then
+		return "rbxassetid://" .. string.format("%d", id)
+	end
+	return nil
+end
+
+-- 音の ID、そのまま鳴らす時の高さ、アップロード済みの音か、シートの中の範囲（秒）を返す
+-- （ID が無い BGM は nil）
+function Config.SoundFor(name)
+	local own = assetUrl(Config.AudioIds[name])
+	if own then
+		return own, 1, true, nil
+	end
+	local sheet = assetUrl(Config.AudioIds.sfx_sheet)
+	local region = Config.SfxSheet[name]
+	if sheet and region then
+		return sheet, 1, true, region
+	end
+	local fb = Config.SoundFallback[name]
+	if fb then
+		return fb[1], fb[2], false, nil
+	end
+	return nil, 1, false, nil
+end
 
 --------------------------------------------------------------------------------
 -- 画面の文字（日本語にしたいときはここを書き換える）
