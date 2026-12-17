@@ -76,6 +76,9 @@ BGM は、いつもは `bgm_city`。突撃の予告・突撃中・危ないで�
 
 ## ファイル
 
+- `preview/` … **聞く用の MP3**（iPhone・Windows でもそのまま再生できる）。`sfx_all.mp3` は効果音17個を順に並べたもの。
+  `.ogg` は iPhone などで開けないことがあるので、聞く時はこちら。アップロードには `.ogg` を使う
+  （MP3 は頭に短い無音が入って、効果音シートの位置やループの継ぎ目が少しずれるため）
 - `sfx/` … 効果音（モノラル・Ogg）。`sfx_sheet.ogg` と `sfx_sheet.json`（シートの中の位置）
 - `music/` … BGM（ステレオ・Ogg）。`music_loops.json`（ループの範囲）
 - `raw/` … 生成したままの音（効果音は mp3、BGM は Ogg q8 で保存）
